@@ -6,8 +6,8 @@ import { expression, readText } from '../ci/lib/test-support.ts';
 import { ciJob, ciTextOnSharedRunners, repoText, workflows } from '../semgrep-rules/test-support.ts';
 import { ALWAYS_GATE, GATE } from './test-support.ts';
 
-// E20-S04, "skip when nothing changed": the `mutation` job runs on the nightly schedule, a manual run and a v* tag push, and
-// the nightly leg of a shard that already passed on this commit skips itself. This file pins how the job is wired: when it
+// E20-S04, "skip when nothing changed": the `mutation` job runs on a manual run and a v* tag push. A scheduled
+// leg of a shard that already passed on this commit skips itself; the workflow has had no schedule since 2026-11-29. This file pins how the job is wired: when it
 // runs, what it may read, the `decide` step, and the gate on every step after it, computed from the parsed YAML so that a
 // step added later without the gate fails here. The decision itself is tested in skip-decision.test.ts, skip-failures.test.ts
 // and skip-cli.test.ts.
@@ -15,16 +15,16 @@ import { ALWAYS_GATE, GATE } from './test-support.ts';
 const job = ciJob('mutation');
 const ciText = repoText('.github/workflows/ci.yml');
 const names = job.steps.map((each) => each.name);
-const DECIDE = 'Decide whether this shard can be skipped (nightly run only)';
+const DECIDE = 'Decide whether this shard can be skipped (scheduled runs only)';
 const NODE = 'Set up Node.js (version from .nvmrc)';
 const decideIndex = names.indexOf(DECIDE);
 const decide = job.steps.at(decideIndex);
 const later = job.steps.slice(decideIndex + 1);
 
-test('the job runs for the schedule, a manual run and a pushed v* tag, exactly like the leaks job, and never for a pull request or a push to main', () => {
+test('the job runs for a manual run and a pushed v* tag, exactly like the leaks job, and never for a pull request or a push to main', () => {
   expect(job.if).toBe(
     expression(
-      "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))",
+      "github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))",
     ),
   );
   expect(job.if).toBe(ciJob('leaks').if);

@@ -16,12 +16,12 @@ import {
 } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from './test-support.ts';
 
-// E20-S02: the `trivy` job of .github/workflows/ci.yml, the nightly schedule, and the step that keeps Trivy's cache in
+// E20-S02: the `trivy` job of .github/workflows/ci.yml, the events it runs on, and the step that keeps Trivy's cache in
 // the runner temp directory, run for real in bash.
 
 const job = ciJob('trivy');
 const SCAN = 'Trivy (vulnerabilities, then secrets and misconfiguration)';
-const NIGHTLY = 'Trivy (dev dependencies, nightly run only)';
+const DEV_SCAN = 'Trivy (dev dependencies, manual runs and release tags)';
 const CACHE_STEP = "Keep Trivy's cache in the runner temp directory";
 const INSTALL = 'Install Trivy (pinned, in the runner temp directory)';
 const ciText = repoText('.github/workflows/ci.yml');
@@ -42,7 +42,7 @@ const workflow = z
       .object({
         pull_request: z.unknown(),
         push: z.unknown(),
-        schedule: z.array(z.object({ cron: z.string() })),
+        schedule: z.unknown().optional(),
         // E20-S04: the manual run of the mutation job.
         workflow_dispatch: z.unknown(),
       })
@@ -84,19 +84,24 @@ test('the steps are the standard Node and Yarn setup, then Trivy, its cache, and
     CACHE_STEP,
     'Restore the Trivy cache (one per calendar day)',
     SCAN,
-    NIGHTLY,
+    DEV_SCAN,
   ]);
   expect(step('Install dependencies').run).toBe('yarn install --immutable');
   expect(step('Check out the repository').with).toMatchObject({ 'persist-credentials': false, clean: true });
 });
 
-test('yarn trivy runs on every event and cannot fail softly; yarn trivy:dev runs on the schedule only', () => {
+test('yarn trivy runs on every event and cannot fail softly; yarn trivy:dev runs by hand and on a release tag only', () => {
   expect(job.if).toBeUndefined();
   expect(job.steps.filter((each) => each['continue-on-error'] !== undefined)).toEqual([]);
-  expect(job.steps.filter((each) => each.if !== undefined).map((each) => each.name)).toEqual([NIGHTLY]);
+  expect(job.steps.filter((each) => each.if !== undefined).map((each) => each.name)).toEqual([DEV_SCAN]);
   expect(step(SCAN)).toMatchObject({ run: 'yarn trivy' });
-  expect(step(NIGHTLY)).toMatchObject({ run: 'yarn trivy:dev', if: expression("github.event_name == 'schedule'") });
-  expect(job.steps.at(-1)?.name).toBe(NIGHTLY);
+  expect(step(DEV_SCAN)).toMatchObject({
+    run: 'yarn trivy:dev',
+    if: expression(
+      "github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))",
+    ),
+  });
+  expect(job.steps.at(-1)?.name).toBe(DEV_SCAN);
 });
 
 test('Trivy is not installed by an action: the install step is a plain run step and trivy-action is not used', () => {
@@ -120,14 +125,14 @@ test('the install step spells out the exact version of mise.toml and a 64-digit 
   expect(variables).toEqual({ [VERSION_VARIABLE]: MISE_PIN, [SHA256_VARIABLE]: pinned });
 });
 
-test('the schedule is a nightly cron on the default branch, next to the existing pull request and push triggers', () => {
-  expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * *' }]);
+test('the workflow runs for pull requests and pushes and has no schedule', () => {
+  expect(workflow.on.schedule).toBeUndefined();
   expect(workflow.on.pull_request).toBeDefined();
   // The v* tags are the release candidates that the leaks job (E20-S07) also runs for.
   expect(workflow.on.push).toEqual({ branches: ['main'], tags: ['v*'] });
 });
 
-test('a queued nightly run is not replaced by a push: the event name is part of the concurrency group', () => {
+test('a queued manual or tag run is not replaced by a push: the event name is part of the concurrency group', () => {
   expect(workflow.concurrency.group).toBe(`ci-${expression('github.event_name')}-${expression('github.ref')}`);
   expect(workflow.concurrency['cancel-in-progress']).toBe(expression("github.event_name == 'pull_request'"));
 });

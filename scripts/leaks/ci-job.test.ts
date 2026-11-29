@@ -34,7 +34,7 @@ const workflow = z
     on: z.object({
       pull_request: z.unknown(),
       push: z.object({ branches: z.array(z.string()), tags: z.array(z.string()) }),
-      schedule: z.array(z.object({ cron: z.string() })),
+      schedule: z.unknown().optional(),
       workflow_dispatch: z.unknown(),
     }),
     jobs: z.object({ leaks: z.record(z.string(), z.unknown()) }),
@@ -48,21 +48,21 @@ test('the job is named leaks, waits for coverage, runs on the shared self-hosted
   expect(job['timeout-minutes']).toBe(60);
 });
 
-test('the workflow also runs for release candidate tags (v*), next to main, the nightly schedule and a manual run', () => {
+test('the workflow also runs for release candidate tags (v*), next to main and a manual run, and on no schedule', () => {
   expect(workflow.on.push).toEqual({ branches: ['main'], tags: ['v*'] });
-  expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * *' }]);
+  expect(workflow.on.schedule).toBeUndefined();
   expect(workflow.on.workflow_dispatch).toBeDefined();
   expect(workflow.on.pull_request).toBeNull();
 });
 
-test('the job runs only for the schedule, a manual run and a pushed v* tag, never for a pull request or a branch push', () => {
+test('the job runs only for a manual run and a pushed v* tag, never for a pull request or a branch push', () => {
   expect(job.if).toBe(
     expression(
-      "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))",
+      "github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))",
     ),
   );
   const events = [...String(job.if).matchAll(/github\.event_name == '(\w+)'/g)].map((match) => match[1]);
-  expect(events).toEqual(['schedule', 'workflow_dispatch', 'push']);
+  expect(events).toEqual(['workflow_dispatch', 'push']);
   expect(String(job.if)).not.toContain('pull_request');
 });
 

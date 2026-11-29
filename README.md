@@ -142,7 +142,7 @@ Everything is strict by default: 100% coverage and type coverage, zero lint find
 2. **Core**: GitHub App, webhook intake, PR evaluation, Check Run and comment.
 3. **Signing**: login, CLA versions, consent flow, signature storage.
 4. **Dashboard**: repos, signatures, CSV export, revoke, audit log.
-5. **Hardening**: more required CI jobs, a higher mutation floor, e2e and visual baselines for every screen, memlab nightly.
+5. **Hardening**: more required CI jobs, a higher mutation floor, e2e and visual baselines for every screen, memlab.
 6. **Corporate CLA** (in progress).
 
 ## License
