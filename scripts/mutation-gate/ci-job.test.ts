@@ -17,7 +17,7 @@ import { ALWAYS_GATE, GATE } from './test-support.ts';
 // decision (the `decide` step and the gate on every step after it) are pinned in skip-job.test.ts.
 
 const job = ciJob('mutation');
-const DECIDE = 'Decide whether this shard can be skipped (nightly run only)';
+const DECIDE = 'Decide whether this shard can be skipped (scheduled runs only)';
 const RESTORE = 'Restore the Stryker incremental file';
 const CHECK_RESTORED = 'Check the restored Stryker incremental file';
 const RUN = 'Mutation tests';
@@ -50,7 +50,7 @@ const workflow = z
           }),
         }),
       }),
-      schedule: z.array(z.object({ cron: z.string() })),
+      schedule: z.unknown().optional(),
     }),
     concurrency: z.object({ group: z.string(), 'cancel-in-progress': z.string() }),
     jobs: z.object({
@@ -100,8 +100,8 @@ test('the matrix runs every shard, one failed shard does not stop the others, an
   expect(ciText).toMatch(/max-parallel: 1\n/);
 });
 
-test('max-parallel limits one workflow run, not the repository, and the documents say so and name the overlap of the nightly, tag and manual runs', () => {
-  // The group is per event and ref (and a pull request is the only run that cancels): the nightly run, a tag and a manual run
+test('max-parallel limits one workflow run, not the repository, and the documents say so and name the overlap of tag and manual runs', () => {
+  // The group is per event and ref (and a pull request is the only run that cancels): a tag and a manual run
   // are different groups, each with its own matrix of one shard at a time. A push to main does not run the job any more
   // (skip-job.test.ts), so it no longer holds its group for hours, and the consequence that followed from that is gone.
   expect(workflow.concurrency.group).toBe(`ci-${expression('github.event_name')}-${expression('github.ref')}`);
@@ -115,7 +115,7 @@ test('max-parallel limits one workflow run, not the repository, and the document
   expect(ciText).toContain('it limits one workflow run, not the repository');
   const risk =
     runners.split('\n').find((line) => line.startsWith('- **The mutation matrix and the shared runners')) ?? '';
-  expect(risk).toContain('the nightly run, a `v*` tag push and a manual run are different groups and can overlap');
+  expect(risk).toContain('a `v*` tag push and a manual run are different groups and can overlap');
   expect(risk).toContain('overlapping runs queue for the one runner that carries `cla-ci`');
   expect(risk).toContain('A push to `main` does not run the `mutation` job');
   for (const stale of [
@@ -142,13 +142,13 @@ test('the matrix is every shard of shards.ts, or the one shard a manual run pick
   expect(job.steps.filter((each) => (each.run ?? '').includes('inputs.shard'))).toEqual([]);
 });
 
-test('a manual run has a force input that defaults to false, a shard choice that defaults to all, and the nightly schedule exists', () => {
+test('a manual run has a force input that defaults to false, a shard choice that defaults to all, and no schedule starts the workflow', () => {
   const { force, shard } = workflow.on.workflow_dispatch.inputs;
   expect(force).toMatchObject({ type: 'boolean', default: false });
   expect(force.description).not.toBe('');
   expect(shard).toMatchObject({ type: 'choice', default: 'all' });
   expect(shard.description).not.toBe('');
-  expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * *' }]);
+  expect(workflow.on.schedule).toBeUndefined();
 });
 
 test('the shard choice offers all and every shard, in the order of shards.ts, so GitHub refuses anything else', () => {
@@ -289,12 +289,10 @@ test('the cache actions are pinned by full commit SHA with their version in the 
 
 // --------------------------------------------------------------------------- the run
 
-test('--force is decided in an environment variable that is true on the schedule and on a forced manual run only', () => {
+test('--force is decided in an environment variable that is true on a forced manual run only', () => {
   const run = step(RUN);
   expect(run.env).toMatchObject({
-    MUTATE_FORCE: expression(
-      "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.force == true)",
-    ),
+    MUTATE_FORCE: expression("github.event_name == 'workflow_dispatch' && inputs.force == true"),
   });
   expect(run.run).not.toContain('${{');
   expect(run.if).toBe(GATE);
@@ -318,8 +316,8 @@ test('the three time limits of a shard nest: the initial test run, then the Stry
   // The initial test run may take the whole of dryRunTimeoutMinutes (stryker.config.mjs) and the mutants need up to 50 minutes
   // after it (the slowest shard on the development machine needed about 18 minutes for them; 240 minutes is the timeout, and
   // the longest initial run measured is 238, at the slowest rate of the nightly run of 2026-11-23). A budget
-  // that a slow but healthy initial run leaves without that time would stop a good shard before its first mutant, every
-  // night: the nightly run is forced, so it never continues from a partial file.
+  // that a slow but healthy initial run leaves without that time would stop a good shard before its first mutant, in
+  // every forced run, which never continues from a partial file.
   const option = repoText('stryker.config.mjs')
     .split('\n')
     .find((line) => line.trimStart().startsWith('dryRunTimeoutMinutes:'));
@@ -369,7 +367,7 @@ function mutationStep(force: string, body = 'echo "$@" >> "$0.calls"') {
   return { status: result.status, commands: exists(calls) ? readText(calls).trim().split('\n') : [] };
 }
 
-test('a scheduled or forced run executes yarn mutate:shard --force', () => {
+test('a forced run executes yarn mutate:shard --force', () => {
   expect(mutationStep('true')).toEqual({ status: 0, commands: ['mutate:shard --force'] });
 });
 
