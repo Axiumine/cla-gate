@@ -856,10 +856,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@electric-sql/pglite@npm:0.5.17":
-  version: 0.5.17
-  resolution: "@electric-sql/pglite@npm:0.5.17"
-  checksum: 10c0/a109204ae7ad8a2033161f17551c0ae97422262a06b0e2a22352b1b704f0894feea49e44e99412838471fe633e6f56c1f2caa966a716726da35fb52620e5870d
+"@electric-sql/pglite@npm:0.6.0":
+  version: 0.6.0
+  resolution: "@electric-sql/pglite@npm:0.6.0"
+  checksum: 10c0/925ebc5fc8fce1ba60b5dfa94ca04131db65f73971822e2e22d60d391e3c58ed43aebcd27f2b25bb666fe40047a720471261e8da139554d2b0ceda5f87773620
   languageName: node
   linkType: hard
 
@@ -4117,25 +4117,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tanstack/query-core@npm:5.108.2":
-  version: 5.108.2
-  resolution: "@tanstack/query-core@npm:5.108.2"
-  checksum: 10c0/22f5618cfd98858cd7ec47900992c505b287fde162edebcbf4448647194ff9330080b8911e2a2670e5f4f6ea1bd867a56071596f418977c5d2482cf4f710d90a
+"@tanstack/query-core@npm:5.108.4":
+  version: 5.108.4
+  resolution: "@tanstack/query-core@npm:5.108.4"
+  checksum: 10c0/3ea20c613e0800b82ccee872a3946b8030156003b8cc15a9c6615b6ce1bd49e4c77935585353f7409a2168c52fc2c02f2d0b619637e77d4f0028f270fb64f17e
   languageName: node
   linkType: hard
 
-"@tanstack/react-query@npm:^5.108.2":
-  version: 5.108.2
-  resolution: "@tanstack/react-query@npm:5.108.2"
+"@tanstack/react-query@npm:^5.108.4":
+  version: 5.108.4
+  resolution: "@tanstack/react-query@npm:5.108.4"
   dependencies:
-    "@tanstack/query-core": "npm:5.108.2"
+    "@tanstack/query-core": "npm:5.108.4"
   peerDependencies:
     "@types/react": ^18 || ^19
     react: ^18 || ^19
   peerDependenciesMeta:
     "@types/react":
       optional: true
-  checksum: 10c0/db33301c719dd78ac89cea754e394dbb47cb269b82db4b2edb4e2c1a95a171a14476ffec8f1e3ca474d2d03bcc7cdfa56cba53772c52f4c118c184bb44191c50
+  checksum: 10c0/63c2f6c4f99b0c023c26b4b851b25170c402d15001cb6d4c5821dd389a108ea7c1d7ffd91d8d833fde6d8ce011ef01a2dcd3f00a3b8a8870db4b933279a7756b
   languageName: node
   linkType: hard
 
@@ -5284,7 +5284,7 @@ __metadata:
   resolution: "cla-gate@workspace:."
   dependencies:
     "@biomejs/biome": "npm:2.6.8"
-    "@electric-sql/pglite": "npm:0.5.17"
+    "@electric-sql/pglite": "npm:0.6.0"
     "@eslint-community/eslint-plugin-eslint-comments": "npm:^4.8.1"
     "@eslint/js": "npm:^10.0.1"
     "@fastify/cookie": "npm:^11.1.5"
@@ -5300,7 +5300,7 @@ __metadata:
     "@stryker-mutator/typescript-checker": "npm:10.1.1"
     "@stryker-mutator/vitest-runner": "npm:10.1.1"
     "@tailwindcss/vite": "npm:4.3.5"
-    "@tanstack/react-query": "npm:^5.108.2"
+    "@tanstack/react-query": "npm:^5.108.4"
     "@tanstack/react-router": "npm:^1.170.46"
     "@testing-library/dom": "npm:^10.4.2"
     "@testing-library/jest-dom": "npm:^7.0.1"
@@ -5327,7 +5327,7 @@ __metadata:
     fta-cli: "npm:3.1.0"
     hast-util-to-html: "npm:9.0.7"
     jsdom: "npm:^30.1.3"
-    knip: "npm:^6.47.0"
+    knip: "npm:^6.48.0"
     kysely: "npm:^0.29.9"
     lefthook: "npm:^2.2.2"
     memlab: "npm:2.0.6"
@@ -7521,9 +7521,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"knip@npm:^6.47.0":
-  version: 6.47.0
-  resolution: "knip@npm:6.47.0"
+"knip@npm:^6.48.0":
+  version: 6.48.0
+  resolution: "knip@npm:6.48.0"
   dependencies:
     formatly: "npm:^0.11.4"
     get-tsconfig: "npm:4.14.3"
@@ -7539,7 +7539,7 @@ __metadata:
   bin:
     knip: bin/knip.js
     knip-bun: bin/knip-bun.js
-  checksum: 10c0/5abb7feba98eac44f89047f819ec1e2ffae376e49807d5f9815493fb33314255f0b4b81e441c590c2f9e7407017537544816e3f07983ce6347b720009eadc3d6
+  checksum: 10c0/9073707d5a24cd5ae265329848343c30de68e28d1e62b1db4fa023b95297b8cee09e9d36891a1eea3a42570bd433e2124fe2440a2fc2219ef4ef80adfb062610
   languageName: node
   linkType: hard
 
