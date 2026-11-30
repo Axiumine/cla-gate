@@ -50,7 +50,7 @@ const workflow = z
           }),
         }),
       }),
-      schedule: z.unknown().optional(),
+      schedule: z.array(z.object({ cron: z.string() })),
     }),
     concurrency: z.object({ group: z.string(), 'cancel-in-progress': z.string() }),
     jobs: z.object({
@@ -142,13 +142,13 @@ test('the matrix is every shard of shards.ts, or the one shard a manual run pick
   expect(job.steps.filter((each) => (each.run ?? '').includes('inputs.shard'))).toEqual([]);
 });
 
-test('a manual run has a force input that defaults to false, a shard choice that defaults to all, and no schedule starts the workflow', () => {
+test('a manual run has a force input that defaults to false, a shard choice that defaults to all, and the weekly schedule exists', () => {
   const { force, shard } = workflow.on.workflow_dispatch.inputs;
   expect(force).toMatchObject({ type: 'boolean', default: false });
   expect(force.description).not.toBe('');
   expect(shard).toMatchObject({ type: 'choice', default: 'all' });
   expect(shard.description).not.toBe('');
-  expect(workflow.on.schedule).toBeUndefined();
+  expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * 0' }]);
 });
 
 test('the shard choice offers all and every shard, in the order of shards.ts, so GitHub refuses anything else', () => {

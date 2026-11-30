@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { sourceTree } from '../../src/server/source-tree/test-support.ts';
 import vitestConfig from '../../vitest.config.ts';
@@ -23,6 +23,12 @@ import { filesBelow, mutated } from './test-support.ts';
 // E20-S04 and E20-S05: the Stryker packages, stryker.config.mjs with its two scopes and the shards of the server scope (the
 // shards themselves are tested in shards.test.ts), the Vitest configs it points at, and the places a debug log level or a
 // mutation run in a git hook could slip in. The config is imported and its values are checked, not read as text.
+
+// The process count follows the free memory at the moment of each call (concurrency.ts), so two reads can differ. The
+// tests below compare whole option objects: this file holds the reading still, from before the config is imported.
+const GIB = 1024 ** 3;
+const HELD_BYTES = 16 * GIB;
+const freeMemory = vi.spyOn(process, 'availableMemory').mockReturnValue(HELD_BYTES);
 
 // The config is plain JavaScript outside this project, so a literal import would have no types.
 // eslint-disable-next-line no-unsanitized/method -- the specifier is built from this repository's own root directory and a fixed file name
@@ -118,13 +124,14 @@ test('the checker and the test runner processes start with the flag that keeps a
 });
 
 test('the processes of a run follow the CPUs and the available memory of the machine, in every scope and shard', () => {
-  const expected = concurrencyFor({ cpus: os.availableParallelism(), availableBytes: process.availableMemory() });
-  // The memory moves between two reads, so the count of the config may differ from this one by what a few hundred MiB change.
-  for (const options of [strykerConfig, scriptsConfig, scopeOptions(undefined, 'http-a-d')]) {
-    expect(Number.isInteger(options.concurrency)).toBe(true);
-    expect(options.concurrency).toBeGreaterThanOrEqual(1);
-    expect(Math.abs(options.concurrency - expected)).toBeLessThanOrEqual(1);
+  for (const availableBytes of [4 * GIB, 64 * GIB]) {
+    freeMemory.mockReturnValue(availableBytes);
+    const expected = concurrencyFor({ cpus: os.availableParallelism(), availableBytes });
+    for (const options of [scopeOptions(undefined), scopeOptions('scripts'), scopeOptions(undefined, 'http-a-d')]) {
+      expect(options.concurrency).toBe(expected);
+    }
   }
+  freeMemory.mockReturnValue(HELD_BYTES);
 });
 
 test('the thresholds are 95, 90 and a break at 90, which is never lowered', () => {

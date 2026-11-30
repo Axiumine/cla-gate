@@ -28,12 +28,15 @@ on:
   pull_request:
   push:
     branches: [main]
-    # Release candidates (E20-S07): a v* tag runs every job, and it is one of the two events that run the leaks job and the
-    # mutation job (a push to main runs neither).
+    # Release candidates (E20-S07): a v* tag runs every job, among them the leaks job and the mutation job (a push to main
+    # runs neither).
     tags: ["v*"]
-  # No schedule (the maintainer, 2026-11-29): a cold run of the mutation shards takes about three days on the one runner
-  # (docs/decisions.md). A manual run or a v* tag starts the mutation job, the leaks job and `yarn trivy:dev`; nothing
-  # else does.
+  # Weekly run on the default branch, early on Sunday (the maintainer, 2026-11-30): every job but `mutation`, with the
+  # leaks job and `yarn trivy:dev`, so a leak or a vulnerable dev dependency shows without anybody asking. The mutation
+  # job is left out: a cold run of its shards takes about three days on the one runner (docs/decisions.md), so only a
+  # manual run or a v* tag starts it.
+  schedule:
+    - cron: "17 3 * * 0"
   # Manual run (E20-S04). `force` adds --force to the mutation run: needed after a snapshot or environment change, which
   # Stryker's incremental mode does not notice. `shard` runs one shard of the mutation job (all by default), to repeat a
   # failed one: a `choice` input, so GitHub itself refuses any value that is not in `options`, and the value only reaches
@@ -84,9 +87,9 @@ on:
 permissions:
   contents: read
 
-# The event name is part of the group so that a queued manual run is never replaced by a newer push to main (GitHub keeps
-# one pending run per group and cancels the rest). The `mutation` job holds the group of a manual run or of a tag push for
-# hours or days, and the groups of different events overlap: see the comment on that job.
+# The event name is part of the group so that a queued weekly or manual run is never replaced by a newer push to main
+# (GitHub keeps one pending run per group and cancels the rest). The `mutation` job holds the group of a manual run or of a
+# tag push for hours or days, and the groups of different events overlap: see the comment on that job.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -664,8 +667,9 @@ jobs:
   # test keeps the two versions equal and fails on a compromised release; trivy-action is not used. The binary and Trivy's
   # cache live in the runner's temp directory, never in the shared runner user's home directory. The cache is keyed by
   # calendar day: the vulnerability database is refreshed at most once a day and a restored older one is updated by Trivy
-  # itself. `yarn trivy` is the one source of the command (the pre-push hook runs it too). Only a manual run and a v* tag
-  # also run `yarn trivy:dev`, so a vulnerability in a dev-only dependency fails those runs and not pull requests.
+  # itself. `yarn trivy` is the one source of the command (the pre-push hook runs it too). Only the weekly run, a manual run
+  # and a v* tag also run `yarn trivy:dev`, so a vulnerability in a dev-only dependency fails those runs and not pull
+  # requests.
   # No image is built or scanned: Trivy only reads files.
   trivy:
     name: trivy
@@ -752,8 +756,8 @@ jobs:
           restore-keys: trivy-${{ runner.os }}-
       - name: Trivy (vulnerabilities, then secrets and misconfiguration)
         run: yarn trivy
-      - name: Trivy (dev dependencies, manual runs and release tags)
-        if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+      - name: Trivy (dev dependencies, weekly and manual runs, release tags)
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
         run: yarn trivy:dev
 
   # Mutation gate (E20-S04, E20-S05): one job per shard, `yarn mutate:shard` = Stryker with `--incremental` on one slice of the
@@ -765,9 +769,9 @@ jobs:
   # mutating code that does not even pass the static checks is wasted time.
   #
   # When it runs: a manual run and a v* tag push (a release candidate). Not on pull requests, not on a push to main
-  # (2026-11-02) and, since 2026-11-29, not on a schedule: a cold sharded run holds the one runner for about three days.
+  # (2026-11-02) and not on the weekly schedule (2026-11-29): a cold sharded run holds the one runner for about three days.
   #
-  # Skip when nothing changed (E20-S04), dormant while the workflow has no schedule. The step `decide` asks the Actions
+  # Skip when nothing changed (E20-S04), dormant while the job does not run on the schedule. The step `decide` asks the Actions
   # REST API (GET only, the job token with `actions: read`) whether the newest earlier completed run of this workflow of
   # the event `schedule` with the same commit and a job `mutation (<shard>)` concluded that job `success`; if so every later
   # step of the leg is skipped, and the leg ends green in about a minute. The newest run decides, so an older pass on the
@@ -814,8 +818,8 @@ jobs:
   mutation:
     name: mutation (${{ matrix.shard }})
     needs: static
-    # A manual run and a v* tag push: the same condition as the `leaks` job, and for the same reason (it is too long to run
-    # on every pull request and every merge). Pull requests and pushes to main never run it (2026-11-02).
+    # A manual run and a v* tag push only: not pull requests and not pushes to main (2026-11-02), and not the weekly
+    # schedule, which the `leaks` job does run on: this job takes days.
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
     # Only what the `decide` step and the checkout need: `actions: read` lists the runs and jobs of this repository (a job
     # block replaces the workflow-level one, so contents: read is repeated), and nothing else. The other jobs do not get it.
@@ -1299,7 +1303,7 @@ jobs:
         run: yarn ci:smoke stop
 
   # Memory leak scenarios (E20-S07), `yarn leaks:control` and then `yarn leaks`. Never a required check and never promoted: it
-  # runs only on a manual run and on a v* tag (a release candidate), so a pull request does not wait
+  # runs only on the weekly schedule, on a manual run and on a v* tag (a release candidate), so a pull request does not wait
   # for it. It waits for `coverage`, so a build that fails the unit tests is not measured. memlab has no exit code for a leak,
   # so tests/leaks/run.ts turns the number of leaks into one (0 clean, 1 a leak, 2 an error), and leaks:control proves that
   # with a fixture that leaks on purpose, a clean one and a broken one before the real scenarios run. memlab works on Node
@@ -1312,7 +1316,7 @@ jobs:
   leaks:
     name: leaks
     needs: coverage
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: [self-hosted, Linux, X64, cla-ci]
     timeout-minutes: 60
     steps:
