@@ -16,6 +16,9 @@ async function startedTogether(world: ReportingWorld) {
   listed(world, pullRef(7), pullRef(8));
   await startTogether(world, [seven, eight]);
   expect(world.fake.checkRuns).toHaveLength(2);
+  // The tests below rely on it: pull request 7 owns the older run.
+  const ofSeven = (await world.rows()).find((row) => row.pr_number === 7);
+  expect(ofSeven?.check_run_id).toBe(world.fake.checkRuns[0]?.run.id);
   return { seven, eight };
 }
 
