@@ -1590,13 +1590,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@memlab/api@npm:2.0.6, @memlab/api@npm:^2.0.6":
-  version: 2.0.6
-  resolution: "@memlab/api@npm:2.0.6"
+"@memlab/api@npm:2.0.7, @memlab/api@npm:^2.0.7":
+  version: 2.0.7
+  resolution: "@memlab/api@npm:2.0.7"
   dependencies:
-    "@memlab/core": "npm:^2.0.6"
-    "@memlab/e2e": "npm:^2.0.6"
-    "@memlab/heap-analysis": "npm:^2.0.6"
+    "@memlab/core": "npm:^2.0.7"
+    "@memlab/e2e": "npm:^2.0.7"
+    "@memlab/heap-analysis": "npm:^2.0.7"
     ansi: "npm:^0.3.1"
     babar: "npm:^0.2.0"
     chalk: "npm:^4.0.0"
@@ -1607,18 +1607,18 @@ __metadata:
     string-width: "npm:^4.2.0"
     util.promisify: "npm:^1.1.1"
     xvfb: "npm:^0.4.0"
-  checksum: 10c0/5293e4729519e03dcbf9ef937a3d779ffbcdf429c8630aa3387e0984860575cb925aed41a25dd074ab296dd8a2ae093e3975a3d2ea854d83944524fc21cb8cca
+  checksum: 10c0/5d5ba496bcbf2e25ce692913ee8246216b86fd925ee42bfb9eac1d76d52b16f941b4f7604d4c57c0b01efe71df1cefde458e88cb80cdd4f861d32f52fd42fa17
   languageName: node
   linkType: hard
 
-"@memlab/cli@npm:^2.0.6":
-  version: 2.0.6
-  resolution: "@memlab/cli@npm:2.0.6"
+"@memlab/cli@npm:^2.0.7":
+  version: 2.0.7
+  resolution: "@memlab/cli@npm:2.0.7"
   dependencies:
-    "@memlab/api": "npm:^2.0.6"
-    "@memlab/core": "npm:^2.0.6"
-    "@memlab/e2e": "npm:^2.0.6"
-    "@memlab/heap-analysis": "npm:^2.0.6"
+    "@memlab/api": "npm:^2.0.7"
+    "@memlab/core": "npm:^2.0.7"
+    "@memlab/e2e": "npm:^2.0.7"
+    "@memlab/heap-analysis": "npm:^2.0.7"
     ansi: "npm:^0.3.1"
     babar: "npm:^0.2.0"
     blessed: "npm:^0.1.81"
@@ -1632,13 +1632,13 @@ __metadata:
     xvfb: "npm:^0.4.0"
   bin:
     memlab: bin/memlab.js
-  checksum: 10c0/4fac7479f2075a861188ffaeee62b1e59a6ea85fa5e048093eea248747ef862730dbab976383a678150b35ce0876a3468f1b2764965fa08ab213cc42cb3b3ee9
+  checksum: 10c0/e4603c4b6deb0e3809f967faa90655b0b69104588c18778bab5d25eeee4f5d902e0629c36d22c80323ea818041bed599b1da5a1bbf054c7cb3bcbd57ef7de422
   languageName: node
   linkType: hard
 
-"@memlab/core@npm:^2.0.6":
-  version: 2.0.6
-  resolution: "@memlab/core@npm:2.0.6"
+"@memlab/core@npm:^2.0.7":
+  version: 2.0.7
+  resolution: "@memlab/core@npm:2.0.7"
   dependencies:
     ansi: "npm:^0.3.1"
     babar: "npm:^0.2.0"
@@ -1650,20 +1650,20 @@ __metadata:
     string-width: "npm:^4.2.0"
     util.promisify: "npm:^1.1.1"
     xvfb: "npm:^0.4.0"
-  checksum: 10c0/a05937c769c2a7252548bf9bd36c7b9f67ee499dd7bb946be70431ec94bddebd912b5dcd29b015972ff0d2a0cb3e8e6a66d86852aea4ac1560d1ea164b1560f5
+  checksum: 10c0/18400346a4ee567b7b96687de838905c4a4489bfc681d3a266257a2709cd8f8d8f637215c946cc235d2bad76d4c2ee29a6f3f598c08e18594d376568b1a551c2
   languageName: node
   linkType: hard
 
-"@memlab/e2e@npm:^2.0.6":
-  version: 2.0.6
-  resolution: "@memlab/e2e@npm:2.0.6"
+"@memlab/e2e@npm:^2.0.7":
+  version: 2.0.7
+  resolution: "@memlab/e2e@npm:2.0.7"
   dependencies:
     "@babel/generator": "npm:^7.16.0"
     "@babel/parser": "npm:^7.16.4"
     "@babel/template": "npm:^7.16.0"
     "@babel/traverse": "npm:^7.16.3"
-    "@memlab/core": "npm:^2.0.6"
-    "@memlab/lens": "npm:^2.0.6"
+    "@memlab/core": "npm:^2.0.7"
+    "@memlab/lens": "npm:^2.0.7"
     ansi: "npm:^0.3.1"
     babar: "npm:^0.2.0"
     chalk: "npm:^4.0.0"
@@ -1674,16 +1674,16 @@ __metadata:
     string-width: "npm:^4.2.0"
     util.promisify: "npm:^1.1.1"
     xvfb: "npm:^0.4.0"
-  checksum: 10c0/8c5f558fb4877b736b2a40d48ae37db000dd56a8d0d9784f6a147920c609ac8b55a5118cb242b928285f716e2bf8c5a6c5907f3c7f470d60ec3ca6df359d1eb7
+  checksum: 10c0/a4003320ea70291b3a6fa664a02e71845e89ab204241e9814c5e16bfaa0d0f20fb8e769fe4649cbc9e24393d2ca0ae7fbc8f498d80c5bbc2b86faf65901b8395
   languageName: node
   linkType: hard
 
-"@memlab/heap-analysis@npm:^2.0.6":
-  version: 2.0.6
-  resolution: "@memlab/heap-analysis@npm:2.0.6"
+"@memlab/heap-analysis@npm:^2.0.7":
+  version: 2.0.7
+  resolution: "@memlab/heap-analysis@npm:2.0.7"
   dependencies:
-    "@memlab/core": "npm:^2.0.6"
-    "@memlab/e2e": "npm:^2.0.6"
+    "@memlab/core": "npm:^2.0.7"
+    "@memlab/e2e": "npm:^2.0.7"
     ansi: "npm:^0.3.1"
     babar: "npm:^0.2.0"
     chalk: "npm:^4.0.0"
@@ -1694,14 +1694,14 @@ __metadata:
     string-width: "npm:^4.2.0"
     util.promisify: "npm:^1.1.1"
     xvfb: "npm:^0.4.0"
-  checksum: 10c0/6465c6e8752b6e33614ded9d024c5e4f462291684df2e751fc6c76881365cc771fe7578a6d2d41c7bc311ec30b19ddca92c7ef88eb84563f9d49e027593996e4
+  checksum: 10c0/3c4b770aabbb9018a9684d9476b808c7661e64ea5bfc33437cb160796d689ee13f2c4438a7c9f3292d744a1bd4223206c3f1a43ad0cbd986d41900de2cfa1607
   languageName: node
   linkType: hard
 
-"@memlab/lens@npm:^2.0.6":
-  version: 2.0.6
-  resolution: "@memlab/lens@npm:2.0.6"
-  checksum: 10c0/0b9ab578d87324cc3b2542cf0936afe8edbf622327159915fc142f253e27d18a81ff2ead9d00945f57e611b740b2eb881372a146a3a09cf9fd5c9d8d5e676ba5
+"@memlab/lens@npm:^2.0.7":
+  version: 2.0.7
+  resolution: "@memlab/lens@npm:2.0.7"
+  checksum: 10c0/c889b3cd66e09609e0ffbf71c04e6f6dcf88d49c7f5af8a32e2d2e211786962331192bdcfcac8878cc1d4f4581219342f0797a7bb94e78fc660b77de5ec388a7
   languageName: node
   linkType: hard
 
@@ -5291,7 +5291,7 @@ __metadata:
     "@fastify/helmet": "npm:^13.2.0"
     "@fastify/rate-limit": "npm:^11.3.0"
     "@fastify/static": "npm:^10.1.12"
-    "@memlab/api": "npm:2.0.6"
+    "@memlab/api": "npm:2.0.7"
     "@opentelemetry/api": "npm:1.10.0"
     "@playwright/test": "npm:1.65.1"
     "@stryker-mutator/api": "npm:10.1.1"
@@ -5330,7 +5330,7 @@ __metadata:
     knip: "npm:^6.47.0"
     kysely: "npm:^0.29.9"
     lefthook: "npm:^2.2.2"
-    memlab: "npm:2.0.6"
+    memlab: "npm:2.0.7"
     msw: "npm:^3.0.7"
     octokit: "npm:^5.0.5"
     parse5: "npm:^8.1.1"
@@ -7962,16 +7962,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"memlab@npm:2.0.6":
-  version: 2.0.6
-  resolution: "memlab@npm:2.0.6"
+"memlab@npm:2.0.7":
+  version: 2.0.7
+  resolution: "memlab@npm:2.0.7"
   dependencies:
-    "@memlab/api": "npm:^2.0.6"
-    "@memlab/cli": "npm:^2.0.6"
-    "@memlab/core": "npm:^2.0.6"
-    "@memlab/e2e": "npm:^2.0.6"
-    "@memlab/heap-analysis": "npm:^2.0.6"
-    "@memlab/lens": "npm:^2.0.6"
+    "@memlab/api": "npm:^2.0.7"
+    "@memlab/cli": "npm:^2.0.7"
+    "@memlab/core": "npm:^2.0.7"
+    "@memlab/e2e": "npm:^2.0.7"
+    "@memlab/heap-analysis": "npm:^2.0.7"
+    "@memlab/lens": "npm:^2.0.7"
     ansi: "npm:^0.3.1"
     babar: "npm:^0.2.0"
     chalk: "npm:^4.0.0"
@@ -7984,7 +7984,7 @@ __metadata:
     xvfb: "npm:^0.4.0"
   bin:
     memlab: bin/memlab
-  checksum: 10c0/7654e7d49d9da79b917910fe0805ac6838dff775227ebe95f5017c5443ba3406b891a34c11868ad709801623a0e3ecbb42c77a29adf9303902fc9078868246f3
+  checksum: 10c0/7923163cc4d75f4427b9cd910c414681e528f9eb7a681ca4d11349a4d8ae855de377f40d0b202c6705ed5ff9c6bc4a32973673fc86b433c03c11f7207361864c
   languageName: node
   linkType: hard
 
