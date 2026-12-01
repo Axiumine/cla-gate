@@ -181,22 +181,25 @@ export function listed(world: ReportingWorld, ...pulls: ReturnType<typeof pullRe
 
 /**
  * Starts `targets` at the same moment: each lists the runs of the SHA before any of them creates one, so each creates its own
- * (two pull requests at one SHA, or the same pull request twice, E09-S05).
+ * (two pull requests at one SHA, or the same pull request twice, E09-S05). The runs are created in the order of `targets`, so
+ * the first one owns the oldest run: each is started when the one before it is at its listing, because on a real server the
+ * queries ahead of the listing can finish in any order.
  */
 export async function startTogether(world: ReportingWorld, targets: readonly ReportTarget[]): Promise<void> {
-  const arrived = Promise.withResolvers<undefined>();
-  let listings = 0;
-  const meet = (): Promise<undefined> => {
-    listings += 1;
-    if (listings === targets.length) {
-      arrived.resolve(undefined);
-    }
-    return arrived.promise;
-  };
-  targets.forEach(() => {
-    world.fake.beforeNext('listCheckRunsForRef', meet);
-  });
-  await Promise.all(targets.map((target) => world.reporter.started(target)));
+  const allListing = Promise.withResolvers<undefined>();
+  const started: Promise<unknown>[] = [];
+  for (const target of targets) {
+    const listing = Promise.withResolvers<undefined>();
+    world.fake.beforeNext('listCheckRunsForRef', () => {
+      listing.resolve(undefined);
+      return allListing.promise;
+    });
+    const run = world.reporter.started(target);
+    started.push(run);
+    await Promise.race([listing.promise, run]);
+  }
+  allListing.resolve(undefined);
+  await Promise.all(started);
 }
 
 /** The target of a report that has no trigger (a cancellation, a repository switched off): `target` without it. */
