@@ -18,5 +18,5 @@ export const idText = z
  */
 export const instantText = z.iso
   .datetime({ offset: true })
-  .refine((text) => !/\.\d{4,}/.test(text), { message: 'at most three decimals' })
+  .refine((text) => !/\.\d{4,}/.test(text), { error: 'at most three decimals' })
   .transform((text) => new Date(text));

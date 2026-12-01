@@ -47,8 +47,8 @@ export const PrEvaluationDetails = z
     advisories: z.array(advisorySchema).max(STORED_LIMITS.advisories),
     omitted: omittedSchema.optional(),
   })
-  .refine(hasPolicyOrNeither, { message: 'documentId and activeMajor are both set or both null.' })
-  .refine(outcomeMatchesCodes, { message: 'The outcome is success exactly when failureCodes is empty.' });
+  .refine(hasPolicyOrNeither, { error: 'documentId and activeMajor are both set or both null.' })
+  .refine(outcomeMatchesCodes, { error: 'The outcome is success exactly when failureCodes is empty.' });
 
 export type PrEvaluationDetails = z.infer<typeof PrEvaluationDetails>;
 

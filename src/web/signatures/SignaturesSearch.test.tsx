@@ -158,9 +158,7 @@ test('Back returns to the search before: the address and the box follow it', asy
 test('the help says that the search is exact, by login in any case or by GitHub id, and that digits are read as the id', async () => {
   await openSignatures();
   expect(searchBox()).toHaveAccessibleDescription(
-    expect.stringMatching(
-      /exact GitHub login.*any case.*numeric GitHub id.*digits only.*id.*part of a login finds nothing/i,
-    ),
+    /exact GitHub login.*any case.*numeric GitHub id.*digits only.*id.*part of a login finds nothing/i,
   );
 });
 

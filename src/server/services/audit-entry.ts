@@ -41,11 +41,11 @@ const entrySchema = z
   })
   .refine((entry) => entry.installationId !== null || INSTANCE_ACTIONS.has(entry.action), {
     path: ['installationId'],
-    message: 'a tenant action needs an installation',
+    error: 'a tenant action needs an installation',
   })
   .refine((entry) => entry.actorGithubId !== null || SYSTEM_ACTIONS.has(entry.action), {
     path: ['actorGithubId'],
-    message: 'only a system action may have no actor',
+    error: 'only a system action may have no actor',
   });
 
 /** A key name is safe to print when it looks like one of ours; anything else (an address, a sentence) is not echoed. */

@@ -6,6 +6,7 @@ import { AUDIT_ACTIONS } from '../../shared/audit.ts';
 import { createTranslator, messages } from '../i18n/index.ts';
 import { expectNoA11yViolations } from '../test-support/a11y.ts';
 import { watchDefault } from '../test-support/default-prevented.ts';
+import { descriptionContaining } from '../test-support/description.ts';
 import {
   AUDIT_ROUTE,
   actionSelect,
@@ -189,7 +190,7 @@ test('an end earlier than the start is an error on the end field, asks for nothi
   await user.click(applyButton());
   const error = await screen.findByText(messages['audit.filter.to.beforeFrom']);
   expect(error).toHaveAttribute('role', 'alert');
-  expect(toField()).toHaveAccessibleDescription(expect.stringContaining(messages['audit.filter.to.beforeFrom']));
+  expect(toField()).toHaveAccessibleDescription(descriptionContaining(messages['audit.filter.to.beforeFrom']));
   expect(toField()).toBeInvalid();
   expect(fromField()).toBeValid();
   expect(toField()).toHaveValue('2026-11-01');

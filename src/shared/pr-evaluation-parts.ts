@@ -59,7 +59,7 @@ export const actorSchema = z
     bot: z.literal(true).optional(),
   })
   .refine((actor) => actor.covered === (actor.basis !== null), {
-    message: 'An actor is covered exactly when it has a covering basis.',
+    error: 'An actor is covered exactly when it has a covering basis.',
   });
 
 export const unlinkedSchema = z.strictObject({

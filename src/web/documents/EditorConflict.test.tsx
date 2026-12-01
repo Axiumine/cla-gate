@@ -5,6 +5,7 @@ import { expect, test } from 'vitest';
 import { envelope } from '../api/test-support.ts';
 import { messages } from '../i18n/index.ts';
 import { expectNoA11yViolations } from '../test-support/a11y.ts';
+import { descriptionContaining } from '../test-support/description.ts';
 import {
   bodyOf,
   button,
@@ -112,7 +113,7 @@ test.each([
     await user.click(button(messages['editor.save']));
     await screen.findByText(message);
     expect(editorField()).toBeInvalid();
-    expect(editorField()).toHaveAccessibleDescription(expect.stringContaining(message));
+    expect(editorField()).toHaveAccessibleDescription(descriptionContaining(message));
     expect(editorField()).toHaveValue('Text the server refuses');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(screen.queryByText(messages['editor.saved'])).toBeNull();
