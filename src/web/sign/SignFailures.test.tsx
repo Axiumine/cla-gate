@@ -5,6 +5,7 @@ import { HttpResponse } from 'msw';
 import { expect, test } from 'vitest';
 import { messages } from '../i18n/index.ts';
 import { expectNoA11yViolations } from '../test-support/a11y.ts';
+import { descriptionContaining } from '../test-support/description.ts';
 import {
   bodyOf,
   CONTEXT_KEY,
@@ -35,7 +36,7 @@ test('422 invalid_name is shown on the name field, and everything typed stays', 
   const { container } = await sendOnce({ sign: failure(422, 'invalid_name') });
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(messages['sign.name.invalid']);
-  expect(nameInput()).toHaveAccessibleDescription(expect.stringContaining(messages['sign.name.invalid']));
+  expect(nameInput()).toHaveAccessibleDescription(descriptionContaining(messages['sign.name.invalid']));
   expect(nameInput()).toHaveAttribute('aria-invalid', 'true');
   expect(nameInput()).toHaveValue('Ada Lovelace');
   expect(consentBox()).toBeChecked();

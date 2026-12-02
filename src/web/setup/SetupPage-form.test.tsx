@@ -8,6 +8,7 @@ import { APP_NAME_PATTERN, GITHUB_LOGIN_PATTERN } from '../../shared/setup.ts';
 import { messages } from '../i18n/index.ts';
 import { AppRouter } from '../router.tsx';
 import { expectNoA11yViolations } from '../test-support/a11y.ts';
+import { descriptionContaining } from '../test-support/description.ts';
 import { activeContent } from '../test-support/hostile.ts';
 import { renderWithProviders } from '../test-support/render.tsx';
 import { failure, SETUP_CSRF, serveSetup, stubRequestSubmit, unlockThroughThePage } from './test-support.ts';
@@ -164,7 +165,7 @@ test('an organisation App with no login is refused before anything is sent, and 
   const field = organisationInput();
   expect(field).toBeInvalid();
   expect(field).toHaveAccessibleDescription(
-    expect.stringContaining(messages['setup.app.organisationInvalid'].slice(0, 20)),
+    descriptionContaining(messages['setup.app.organisationInvalid'].slice(0, 20)),
   );
   expect(screen.getByRole('alert')).toHaveTextContent(messages['setup.app.organisationInvalid']);
   await waitFor(() => {

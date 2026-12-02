@@ -55,7 +55,7 @@ const filterFormSchema = z
     from: orBlank(instantText),
     to: orBlank(instantText),
   })
-  .refine(({ from, to }) => !endsBeforeStart(from, to), { path: ['to'], message: 'before_from' });
+  .refine(({ from, to }) => !endsBeforeStart(from, to), { path: ['to'], error: 'before_from' });
 
 /** The fields of the form, for the lookup of an error. */
 const FIELDS: readonly FilterField[] = ['action', 'actorGithubId', 'subjectType', 'subjectId', 'from', 'to'];

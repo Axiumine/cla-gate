@@ -36,7 +36,7 @@ const value = z.union([
     .min(1)
     .max(64)
     .regex(CODE)
-    .refine((code) => !looksLikeAddress(code), { message: 'audit metadata may not hold an IP address' }),
+    .refine((code) => !looksLikeAddress(code), { error: 'audit metadata may not hold an IP address' }),
 ]);
 
 /** What one metadata key may hold. */
@@ -54,5 +54,5 @@ const encoder = new TextEncoder();
 export const auditMetadataSchema = z
   .strictObject(Object.fromEntries(AUDIT_METADATA_KEYS.map((key) => [key, value.optional()])))
   .refine((metadata) => encoder.encode(JSON.stringify(metadata)).length <= AUDIT_METADATA_MAX_BYTES, {
-    message: `audit metadata is longer than ${AUDIT_METADATA_MAX_BYTES} bytes`,
+    error: `audit metadata is longer than ${AUDIT_METADATA_MAX_BYTES} bytes`,
   });

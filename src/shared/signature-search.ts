@@ -46,10 +46,10 @@ const signatureSearchItemSchema = z
     piiErased: z.boolean(),
   })
   .refine((item) => (item.state === 'revoked') === (item.revokedAt !== null), {
-    message: 'revokedAt is set exactly when the state is revoked',
+    error: 'revokedAt is set exactly when the state is revoked',
   })
   .refine((item) => item.piiErased === (item.signer === null), {
-    message: 'piiErased is true exactly when there is no signer',
+    error: 'piiErased is true exactly when there is no signer',
   });
 
 /**

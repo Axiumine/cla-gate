@@ -71,10 +71,10 @@ export const ownSignatureSchema = z
     resignPath: z.string().regex(RESIGN_PATH).nullable(),
   })
   .refine((item) => (item.state === 'revoked') === (item.revokedAt !== null), {
-    message: 'revokedAt is set exactly when the state is revoked',
+    error: 'revokedAt is set exactly when the state is revoked',
   })
   .refine((item) => item.state !== 'active' || item.resignPath === null, {
-    message: 'an active signature has nothing to sign again',
+    error: 'an active signature has nothing to sign again',
   });
 
 /**

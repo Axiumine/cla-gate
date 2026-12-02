@@ -18,7 +18,7 @@ const START_OF_DAY = 'T00:00:00.000Z';
  */
 export const instantText = z
   .union([z.iso.date().transform((date) => `${date}${START_OF_DAY}`), z.iso.datetime()])
-  .refine((text) => !MAX_FRACTION.test(text), { message: 'at most three decimals' })
+  .refine((text) => !MAX_FRACTION.test(text), { error: 'at most three decimals' })
   .transform((text) => new Date(text).toISOString());
 
 /**

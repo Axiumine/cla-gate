@@ -43,7 +43,7 @@ const pendingReasonSchema = z
     commitSha: shaSchema.optional(),
   })
   .refine((reason) => (reason.login !== undefined) === (reason.githubId !== undefined), {
-    message: 'login comes with githubId and only with it',
+    error: 'login comes with githubId and only with it',
   });
 
 /** One pending pull request: its latest evaluation (the Check Run id is `null` until the reporter has one) and why it fails. */

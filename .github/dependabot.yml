@@ -32,6 +32,10 @@ updates:
       # caps tool support the TypeScript 7 compiler API. Patch releases still come through.
       - dependency-name: typescript
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # PGlite 0.6.0 embeds PostgreSQL 19 (server_version_num 190000); the stack and the test database check are
+      # PostgreSQL 18 (docs/tooling-gotchas.md, PGlite). Patch releases of 0.5 still come through.
+      - dependency-name: "@electric-sql/pglite"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       # @vitest/coverage-v8 must match the exact Vitest version, so they move together.
       vitest:
