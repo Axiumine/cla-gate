@@ -117,10 +117,14 @@ test('nothing in the corporate part names another person: not who approved, not 
 
 test('a revoked approval shows with the instant of its revocation, and a revoked signature of the agreement shows on the agreement', async () => {
   const { db, exportedAda, own, byRule, t1 } = await corporate();
+  // The fixture rows are created with the clock of the test run, and a revocation may not precede them: dates in the
+  // far future stay later than that clock, where fixed dates of 2026 went red when the clock passed them.
+  const approvalRevokedAt = '2100-01-01T00:00:00.000Z';
+  const agreementRevokedAt = '2100-01-02T00:00:00.000Z';
   await db
     .updateTable('corporate_approvals')
     .set({
-      revoked_at: new Date('2026-12-01T00:00:00.000Z'),
+      revoked_at: new Date(approvalRevokedAt),
       revoked_by: t1.signer.userId,
       revoke_reason: 'left the company',
     })
@@ -128,14 +132,12 @@ test('a revoked approval shows with the instant of its revocation, and a revoked
     .execute();
   await db
     .updateTable('signatures')
-    .set({ revoked_at: new Date('2026-12-02T00:00:00.000Z'), revoked_by: t1.signer.userId, revoke_reason: 'other' })
+    .set({ revoked_at: new Date(agreementRevokedAt), revoked_by: t1.signer.userId, revoke_reason: 'other' })
     .where('id', '=', own.signed.signatureId)
     .execute();
   const document = await exportedAda();
-  expect(document.corporateApprovals.find((approval) => approval.id === byRule)?.revokedAt).toBe(
-    '2026-12-01T00:00:00.000Z',
-  );
-  expect(document.corporateAgreements[0]?.revokedAt).toBe('2026-12-02T00:00:00.000Z');
+  expect(document.corporateApprovals.find((approval) => approval.id === byRule)?.revokedAt).toBe(approvalRevokedAt);
+  expect(document.corporateAgreements[0]?.revokedAt).toBe(agreementRevokedAt);
 });
 
 test('after the erasure in one tenant the company, the title and the login are gone there, the rows stay, and the other tenant still has its login', async () => {
