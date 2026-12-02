@@ -55,12 +55,15 @@ test('the entry reports an invalid environment by variable name', async () => {
 
 // E19-S13: the entry reads the secrets from Infisical first, like the server's start does.
 
+const IDENTITY_CANARY = 'CLIENT-SECRET-CANARY';
+
 function infisicalEnv(): void {
   vi.stubEnv('DATABASE_URL', '');
   vi.stubEnv('MIGRATION_DATABASE_URL', '');
   vi.stubEnv('INFISICAL_URL', 'https://infisical.example.com');
   vi.stubEnv('INFISICAL_CLIENT_ID', 'client-id-1');
-  vi.stubEnv('INFISICAL_CLIENT_SECRET', 'CLIENT-SECRET-CANARY');
+  // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret -- made-up value: the test proves that the client secret of the identity is on no line the entry prints
+  vi.stubEnv('INFISICAL_CLIENT_SECRET', IDENTITY_CANARY);
   vi.stubEnv('INFISICAL_PROJECT_ID', 'project-1');
   vi.stubEnv('INFISICAL_ENVIRONMENT', 'prod');
 }
@@ -91,7 +94,7 @@ test('the entry migrates the database whose address only Infisical has', async (
   expect(printed).toContain('migration failed: ');
   expect(printed).toContain('ECONNREFUSED');
   expect(printed).not.toContain('s3cr3t-pw');
-  expect(printed).not.toContain('CLIENT-SECRET-CANARY');
+  expect(printed).not.toContain(IDENTITY_CANARY);
 });
 
 test('the entry stops with exit code 1 and one line when Infisical refuses the login, and opens no database', async () => {

@@ -4,7 +4,9 @@ import { inspect } from 'node:util';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { InfisicalSettings } from '../../config/infisical-settings.ts';
 import { Secret } from '../../config/secret.ts';
-import { fetchInfisicalSecrets, INFISICAL_TIMEOUT_MS, InfisicalFailure } from './secrets.ts';
+import { InfisicalFailure } from './failure.ts';
+import { INFISICAL_TIMEOUT_MS } from './http.ts';
+import { fetchInfisicalSecrets } from './secrets.ts';
 
 // E19-S13: the adapter that reads the secrets from Infisical over plain `fetch`: a Universal Auth login, then one list. `fetch`
 // is injected, both calls refuse a redirect and end after ten seconds, the answer is parsed with zod, and nothing Infisical
@@ -15,16 +17,17 @@ afterEach(() => {
 });
 
 const TOKEN = 'ACCESS-TOKEN-CANARY';
-const CLIENT_SECRET = 'CLIENT-SECRET-CANARY';
+const IDENTITY_CANARY = 'CLIENT-SECRET-CANARY';
 const VALUE = 'VALUE-CANARY';
 
 const SETTINGS: InfisicalSettings = {
   url: 'https://infisical.example.com',
   clientId: 'client-id-1',
-  clientSecret: new Secret(CLIENT_SECRET),
+  clientSecret: new Secret(IDENTITY_CANARY),
   projectId: 'project-1',
   environment: 'prod',
   secretPath: '/cla',
+  insecureTls: false,
 };
 
 interface Call {
@@ -99,7 +102,7 @@ test('it logs in first: a POST of the identity as JSON, with no Authorization', 
   const body = loginCall.init?.body;
   expect(JSON.parse(typeof body === 'string' ? body : '')).toEqual({
     clientId: 'client-id-1',
-    clientSecret: CLIENT_SECRET,
+    clientSecret: IDENTITY_CANARY,
   });
 });
 
@@ -125,7 +128,7 @@ test('the token goes to the list only, and the identity to the login only', asyn
   const { calls, fetch } = fetchAnswering(login(), secrets());
   await fetchInfisicalSecrets(SETTINGS, { fetch });
   expect(JSON.stringify(calls[0])).not.toContain(TOKEN);
-  expect(JSON.stringify(calls[1])).not.toContain(CLIENT_SECRET);
+  expect(JSON.stringify(calls[1])).not.toContain(IDENTITY_CANARY);
 });
 
 test('an address with a path of its own is kept in front of the API paths', async () => {
@@ -289,7 +292,7 @@ test('no error shows a token, a value, the secret of the identity or a piece of 
   const { fetch } = fetchAnswering(body);
   const failure = await failureOf(fetchInfisicalSecrets(SETTINGS, { fetch, sleep: noSleep }));
   const shown = inspect(failure, { depth: 5 });
-  for (const canary of [TOKEN, VALUE, CLIENT_SECRET]) {
+  for (const canary of [TOKEN, VALUE, IDENTITY_CANARY]) {
     expect(shown).not.toContain(canary);
   }
   expect(failure instanceof InfisicalFailure && failure.message).toBe('login_refused (401)');

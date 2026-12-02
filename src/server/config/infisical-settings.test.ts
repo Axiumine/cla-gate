@@ -4,7 +4,7 @@ import { inspect } from 'node:util';
 import { expect, test } from 'vitest';
 import { INFISICAL_VARIABLES, readInfisicalSettings } from './infisical-settings.ts';
 
-// E19-S13: the six INFISICAL_* variables are read before everything else. Nothing set is off; the address switches the
+// E19-S13: the seven INFISICAL_* variables are read before everything else. Nothing set is off; the address switches the
 // feature on and makes the identity, the project and the environment required; every problem is named at once, in words.
 
 const VALID = {
@@ -29,6 +29,7 @@ test('the variables are listed in the order of the documentation, with the file 
     'INFISICAL_PROJECT_ID',
     'INFISICAL_ENVIRONMENT',
     'INFISICAL_SECRET_PATH',
+    'INFISICAL_INSECURE_TLS',
   ]);
 });
 
@@ -61,6 +62,7 @@ test('the settings of a valid environment, with the root folder as the default a
     projectId: '7c9f1a52-3d1b-4e62-8d0b-0f4a7a6d1e11',
     environment: 'prod',
     secretPath: '/',
+    insecureTls: false,
   });
   expect(reading.settings.clientSecret.reveal()).toBe('client-secret-1');
 });
@@ -143,6 +145,45 @@ test.each(['cla', '/cla//prod', '/../etc', '/cla/../prod', '/cla?x=1', '/cla pro
   },
 );
 
+function insecureTlsOf(env: Record<string, string>): boolean | undefined {
+  const reading = readInfisicalSettings(env);
+  return reading.kind === 'on' ? reading.settings.insecureTls : undefined;
+}
+
+test('INFISICAL_INSECURE_TLS is off unless it is exactly true: unset, empty and false all keep the certificate checked', () => {
+  expect(insecureTlsOf(VALID)).toBe(false);
+  expect(insecureTlsOf({ ...VALID, INFISICAL_INSECURE_TLS: '' })).toBe(false);
+  expect(insecureTlsOf({ ...VALID, INFISICAL_INSECURE_TLS: 'false' })).toBe(false);
+  expect(insecureTlsOf({ ...VALID, INFISICAL_INSECURE_TLS: 'true' })).toBe(true);
+});
+
+test.each(['TRUE', 'True', '1', 'yes', 'on', ' true', 'true '])(
+  'INFISICAL_INSECURE_TLS = %j is refused: only exactly true or false switch it',
+  (value) => {
+    expect(issuesOf({ ...VALID, INFISICAL_INSECURE_TLS: value })).toEqual([
+      { variable: 'INFISICAL_INSECURE_TLS', rule: 'must be exactly true or false' },
+    ]);
+  },
+);
+
+test('INFISICAL_INSECURE_TLS=true needs an https:// address: there is no certificate to skip on http://', () => {
+  // eslint-disable-next-line sonarjs/no-clear-text-protocols -- the address under test: http:// has no certificate to skip
+  const http = { ...VALID, INFISICAL_URL: 'http://infisical.lan:8080' };
+  expect(issuesOf({ ...http, INFISICAL_INSECURE_TLS: 'true' })).toEqual([
+    { variable: 'INFISICAL_INSECURE_TLS', rule: 'applies to an https:// address only' },
+  ]);
+  expect(insecureTlsOf({ ...http, INFISICAL_INSECURE_TLS: 'false' })).toBe(false);
+  expect(
+    insecureTlsOf({ ...VALID, INFISICAL_URL: 'HTTPS://infisical.example.com', INFISICAL_INSECURE_TLS: 'true' }),
+  ).toBe(true);
+});
+
+test('INFISICAL_INSECURE_TLS without the address is an issue of its own, like the other variables', () => {
+  expect(issuesOf({ INFISICAL_INSECURE_TLS: 'true' })).toEqual([
+    { variable: 'INFISICAL_INSECURE_TLS', rule: 'set only together with INFISICAL_URL' },
+  ]);
+});
+
 test('every problem is reported at once, in the order of the documentation, and none of them holds a value', () => {
   const env = {
     INFISICAL_URL: 'https://user:hunter2@infisical.example.com',
@@ -150,6 +191,7 @@ test('every problem is reported at once, in the order of the documentation, and 
     INFISICAL_PROJECT_ID: 'bad id',
     INFISICAL_ENVIRONMENT: 'Bad Env',
     INFISICAL_SECRET_PATH: 'no-slash',
+    INFISICAL_INSECURE_TLS: 'maybe',
   };
   const issues = issuesOf(env);
   expect(issues.map((issue) => issue.variable)).toEqual([
@@ -159,6 +201,7 @@ test('every problem is reported at once, in the order of the documentation, and 
     'INFISICAL_PROJECT_ID',
     'INFISICAL_ENVIRONMENT',
     'INFISICAL_SECRET_PATH',
+    'INFISICAL_INSECURE_TLS',
   ]);
   expect(JSON.stringify(issues)).not.toContain('hunter2');
   expect(JSON.stringify(issues)).not.toContain('Bad Env');

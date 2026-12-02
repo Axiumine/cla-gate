@@ -8,7 +8,7 @@ import { captureLogs, FakeProcess, freePort, startFakeJobQueue, UNREACHABLE_DATA
 // E19-S13 at the process level: with INFISICAL_URL set, the server starts on secrets it did not get from its environment;
 // without it nothing changes; and when Infisical cannot be read nothing is opened. The canaries are on no line of anything said.
 
-const CLIENT_SECRET = 'CLIENT-SECRET-CANARY';
+const IDENTITY_CANARY = 'CLIENT-SECRET-CANARY';
 const TOKEN = 'ACCESS-TOKEN-CANARY';
 const SESSION = 'SESSION-SECRET-CANARY-0123456789abcdef';
 
@@ -19,7 +19,7 @@ afterEach(() => {
 const INFISICAL = {
   INFISICAL_URL: 'https://infisical.example.com',
   INFISICAL_CLIENT_ID: 'client-id-1',
-  INFISICAL_CLIENT_SECRET: CLIENT_SECRET,
+  INFISICAL_CLIENT_SECRET: IDENTITY_CANARY,
   INFISICAL_PROJECT_ID: 'project-1',
   INFISICAL_ENVIRONMENT: 'prod',
 };
@@ -80,9 +80,23 @@ test('the server starts on a database address and a session secret that only Inf
   const applied = run.logs.lines().filter((line) => line['msg'] === 'infisical.secrets_applied');
   expect(applied).toHaveLength(1);
   expect(applied[0]).toMatchObject({ level: 30, variables: ['DATABASE_URL'] });
+  expect(run.logs.lines().some((line) => line['msg'] === 'infisical.tls_verification_off')).toBe(false);
   expect(run.signals.exitCode).toBeUndefined();
-  expect(run.said).not.toContain(CLIENT_SECRET);
+  expect(run.said).not.toContain(IDENTITY_CANARY);
   expect(run.said).not.toContain(TOKEN);
+});
+
+test('with INFISICAL_INSECURE_TLS=true the start logs a warning that the certificate of Infisical is not checked', async () => {
+  const run = await bootWith(
+    { ...INFISICAL, INFISICAL_INSECURE_TLS: 'true' },
+    fakeInfisical({ DATABASE_URL: UNREACHABLE_DATABASE_URL }),
+  );
+  expect(run.server).toBeDefined();
+  const warnings = run.logs.lines().filter((line) => line['msg'] === 'infisical.tls_verification_off');
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toMatchObject({ level: 40 });
+  expect(run.logs.lines().some((line) => line['msg'] === 'infisical.secrets_applied')).toBe(true);
+  expect(run.said).not.toContain(IDENTITY_CANARY);
 });
 
 test('a secret Infisical fills in reaches the configuration: a session secret that is too short is refused by the same rules', async () => {
@@ -112,7 +126,7 @@ test('an Infisical that refuses the login ends the start: one line, exit code 1,
   ]);
   expect(run.signals.exitCode).toBe(1);
   expect(run.createDb).not.toHaveBeenCalled();
-  for (const canary of [CLIENT_SECRET, TOKEN, SESSION]) {
+  for (const canary of [IDENTITY_CANARY, TOKEN, SESSION]) {
     expect(run.said.replace(/body-[^"\s]*/gu, '')).not.toContain(canary);
   }
 });
@@ -134,5 +148,5 @@ test('the secrets Infisical gave are in no line the process said, whether it sta
   );
   expect(run.said).not.toContain(SESSION);
   expect(run.said).not.toContain('user:pw');
-  expect(run.said).not.toContain(CLIENT_SECRET);
+  expect(run.said).not.toContain(IDENTITY_CANARY);
 });

@@ -9,13 +9,13 @@ import { FakeProcess } from './test-support.ts';
 // E19-S13: the first step of the start. Off without INFISICAL_URL; with it, the secrets that are unset come from Infisical;
 // every failure is a line that names the variables to check, the exit code is 1, and nothing is printed that Infisical said.
 
-const CLIENT_SECRET = 'CLIENT-SECRET-CANARY';
+const IDENTITY_CANARY = 'CLIENT-SECRET-CANARY';
 const VALUE = 'VALUE-CANARY';
 
 const ON = {
   INFISICAL_URL: 'https://infisical.example.com',
   INFISICAL_CLIENT_ID: 'client-id-1',
-  INFISICAL_CLIENT_SECRET: CLIENT_SECRET,
+  INFISICAL_CLIENT_SECRET: IDENTITY_CANARY,
   INFISICAL_PROJECT_ID: 'project-1',
   INFISICAL_ENVIRONMENT: 'prod',
 };
@@ -62,7 +62,12 @@ test('without INFISICAL_URL nothing happens: the environment is returned as it i
   const { err, signals } = harness();
   const { calls, fetch } = fakeInfisical({});
   const env = { PORT: '3000', SESSION_SECRET: 'a'.repeat(32) };
-  expect(await loadInfisicalEnv({ env, signals, err, fetch })).toEqual({ env, enabled: false, applied: [] });
+  expect(await loadInfisicalEnv({ env, signals, err, fetch })).toEqual({
+    env,
+    enabled: false,
+    applied: [],
+    insecureTls: false,
+  });
   expect(calls).toEqual([]);
   expect(err).not.toHaveBeenCalled();
   expect(signals.exitCode).toBeUndefined();
@@ -80,10 +85,20 @@ test('with the address set the secrets that are unset are filled in, and the nam
     env: { ...ON, PORT: '3000', SESSION_SECRET: VALUE, DATABASE_URL: 'postgres://x' },
     enabled: true,
     applied: ['SESSION_SECRET', 'DATABASE_URL'],
+    insecureTls: false,
   });
   expect(calls).toHaveLength(2);
   expect(err).not.toHaveBeenCalled();
   expect(signals.exitCode).toBeUndefined();
+});
+
+test('INFISICAL_INSECURE_TLS=true is passed on, so the start can say that the certificate is not checked', async () => {
+  const { err, signals } = harness();
+  const { fetch } = fakeInfisical({});
+  const result = await loadInfisicalEnv({ env: { ...ON, INFISICAL_INSECURE_TLS: 'true' }, signals, err, fetch });
+  expect(result).toMatchObject({ enabled: true, insecureTls: true });
+  const checked = await loadInfisicalEnv({ env: { ...ON, INFISICAL_INSECURE_TLS: 'false' }, signals, err, fetch });
+  expect(checked).toMatchObject({ enabled: true, insecureTls: false });
 });
 
 test('a variable the operator set is not replaced, and still counts as the instance being on', async () => {
@@ -97,7 +112,7 @@ test('a variable the operator set is not replaced, and still counts as the insta
 test('the secret of the identity can come from INFISICAL_CLIENT_SECRET_FILE, and the file is not read into the environment that goes on', async () => {
   const { err, signals } = harness();
   const withoutSecret = withoutClientSecret();
-  const file = secretDirectory().write('identity', `${CLIENT_SECRET}\n`);
+  const file = secretDirectory().write('identity', `${IDENTITY_CANARY}\n`);
   const bodies: string[] = [];
   const injected: typeof fetch = (input, init) => {
     bodies.push(typeof init?.body === 'string' ? init.body : '');
@@ -112,7 +127,7 @@ test('the secret of the identity can come from INFISICAL_CLIENT_SECRET_FILE, and
     fetch: injected,
   });
   expect(result?.enabled).toBe(true);
-  expect(JSON.parse(bodies[0] ?? '{}')).toMatchObject({ clientSecret: CLIENT_SECRET });
+  expect(JSON.parse(bodies[0] ?? '{}')).toMatchObject({ clientSecret: IDENTITY_CANARY });
   expect(result?.env['INFISICAL_CLIENT_SECRET']).toBeUndefined();
   expect(err).not.toHaveBeenCalled();
 });
@@ -219,7 +234,7 @@ test('no line shows the secret of the identity, a value or a body', async () => 
   const { fetch } = fakeInfisical({}, Response.json({ message: VALUE }, { status: 401 }));
   await loadInfisicalEnv({ env: ON, signals, err, fetch });
   const shown = inspect(lines());
-  expect(shown).not.toContain(CLIENT_SECRET);
+  expect(shown).not.toContain(IDENTITY_CANARY);
   expect(shown).not.toContain(VALUE);
 });
 
