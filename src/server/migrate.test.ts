@@ -52,3 +52,52 @@ test('the entry reports an invalid environment by variable name', async () => {
     'migration failed: DATABASE_URL: must be a postgres:// or postgresql:// connection string (required; set it, or DATABASE_URL_FILE)\n',
   );
 });
+
+// E19-S13: the entry reads the secrets from Infisical first, like the server's start does.
+
+function infisicalEnv(): void {
+  vi.stubEnv('DATABASE_URL', '');
+  vi.stubEnv('MIGRATION_DATABASE_URL', '');
+  vi.stubEnv('INFISICAL_URL', 'https://infisical.example.com');
+  vi.stubEnv('INFISICAL_CLIENT_ID', 'client-id-1');
+  vi.stubEnv('INFISICAL_CLIENT_SECRET', 'CLIENT-SECRET-CANARY');
+  vi.stubEnv('INFISICAL_PROJECT_ID', 'project-1');
+  vi.stubEnv('INFISICAL_ENVIRONMENT', 'prod');
+}
+
+async function importWithInfisical(answer: (url: string) => Response): Promise<string> {
+  infisicalEnv();
+  vi.stubGlobal('fetch', (input: unknown) => Promise.resolve(answer(String(input))));
+  vi.resetModules();
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    process.exitCode = undefined;
+  });
+  await import('./migrate.ts');
+  return stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+}
+
+test('the entry migrates the database whose address only Infisical has', async () => {
+  const printed = await importWithInfisical((url) =>
+    url.includes('/login')
+      ? Response.json({ accessToken: 'token' })
+      : Response.json({
+          secrets: [{ secretKey: 'DATABASE_URL', secretValue: 'postgres://owner:s3cr3t-pw@127.0.0.1:1/cla' }],
+        }),
+  );
+  expect(process.exitCode).toBe(1);
+  expect(printed).toContain('migration failed: ');
+  expect(printed).toContain('ECONNREFUSED');
+  expect(printed).not.toContain('s3cr3t-pw');
+  expect(printed).not.toContain('CLIENT-SECRET-CANARY');
+});
+
+test('the entry stops with exit code 1 and one line when Infisical refuses the login, and opens no database', async () => {
+  const printed = await importWithInfisical(() => Response.json({ message: 'no' }, { status: 401 }));
+  expect(process.exitCode).toBe(1);
+  expect(printed).toBe(
+    'INFISICAL_CLIENT_ID, INFISICAL_CLIENT_SECRET: Infisical refused the login of the machine identity (HTTP 401)\n',
+  );
+});

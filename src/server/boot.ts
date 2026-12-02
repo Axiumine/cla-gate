@@ -7,6 +7,7 @@ import type { GitHubApp } from './adapters/github/start.ts';
 import { createLogger } from './adapters/http/logger.ts';
 import { buildBootApp } from './boot-app.ts';
 import { loadConfigOrReport } from './boot-config.ts';
+import { loadInfisicalEnv } from './boot-infisical.ts';
 import type { InstallationWiring } from './boot-installations.ts';
 import type { CreateJobQueue } from './boot-queue.ts';
 import { reconcileInBackground } from './boot-reconcile.ts';
@@ -57,16 +58,21 @@ export interface RunningServer extends InstallationWiring {
 }
 
 /**
- * Loads the configuration, connects, listens and installs the signal handlers. An invalid configuration or a port
+ * Loads the configuration (the secrets that are not set are read from Infisical first, when it is switched on, E19-S13),
+ * connects, listens and installs the signal handlers. An invalid configuration, an Infisical that cannot be read or a port
  * that cannot be bound is reported, sets the exit code to 1 and returns undefined; nothing is left running.
  */
 export async function boot(options: BootOptions): Promise<RunningServer | undefined> {
-  const config = loadConfigOrReport(options);
-  if (config === undefined) {
+  const infisical = await loadInfisicalEnv(options);
+  const config = infisical === undefined ? undefined : loadConfigOrReport({ ...options, env: infisical.env });
+  if (infisical === undefined || config === undefined) {
     return undefined;
   }
   const logger = createLogger(config, options.logDestination);
   logConfiguration(logger, config);
+  if (infisical.enabled) {
+    logger.info({ variables: infisical.applied }, 'infisical.secrets_applied');
+  }
   const started = await startGitHubAndDatabase({
     config,
     logger,

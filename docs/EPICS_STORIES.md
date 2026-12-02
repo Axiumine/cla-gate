@@ -62,7 +62,7 @@ The platform is self-hosted only: one instance per server with one GitHub App, s
 | E16 | Compliance, audit and data protection | BC-07 | 🔴 Must have | ⏳ In progress | 7 | [E16.md](epics/E16.md) |
 | E17 | Web application shell and design system | BC-06 | 🔴 Must have | ✅ Done | 11 | [E17.md](epics/E17.md) |
 | E18 | Contributor and maintainer screens | BC-03 / BC-06 | 🔴 Must have | ⏳ In progress | 14 | [E18.md](epics/E18.md) |
-| E19 | Self-hosting kit | BC-09 | 🔴 Must have | ✅ Done | 12 | [E19.md](epics/E19.md) |
+| E19 | Self-hosting kit | BC-09 | 🔴 Must have | ✅ Done | 13 | [E19.md](epics/E19.md) |
 | E20 | Extended quality gates | BC-08 | 🟠 Should have | ⏳ In progress | 16 | [E20.md](epics/E20.md) |
 | E21 | Corporate CLA (later) | BC-03 | 🟢 Could have | ⏳ In progress | 5 | [E21.md](epics/E21.md) |
 | E22 | Merge queue, badge and public verification (later) | BC-04 / BC-03 | 🟢 Could have | ✅ Done | 5 | [E22.md](epics/E22.md) |
@@ -75,7 +75,7 @@ The platform is self-hosted only: one instance per server with one GitHub App, s
 | ✅ Done | 182 | 15 |
 | ⏳ In progress | 10 | 8 |
 | ⬜ Todo | 6 | 0 |
-| Total | 198 | 23 |
+| Total | 199 | 23 |
 
 ## Dependency and sequencing
 
@@ -115,5 +115,6 @@ The Depends lines are epic-wide. These stories must also be merged before the st
 | E19-S08 | E20-S15 | The `container` job must exist before it is promoted to a required check. |
 | E17-S11 | E17-S10 | `UserText` before the data primitives that render user text. |
 | E19-S08 | E19-S12 | The smoke harness before its extra scenarios. |
+| E19-S02 | E19-S13 | The secret variables, their `_FILE` variants and the order of the start that Infisical fills in. |
 | E19-S09 | E19-S10 | The operator guides before the documentation updates that link them. |
 | E19-S11 | E19-S07 | The conversion endpoint before the setup page that calls it. |

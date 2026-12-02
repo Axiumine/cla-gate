@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { loadConfig } from './env.ts';
 import { buildEnvSchema } from './env-schema.ts';
+import { INFISICAL_VARIABLES } from './infisical-settings.ts';
 import { SECRET_VARIABLES } from './secret-files.ts';
 
 // `.env.example` lists every variable the server reads (E10-S01), so a setting added to the schema cannot be forgotten.
@@ -12,6 +13,8 @@ import { SECRET_VARIABLES } from './secret-files.ts';
 const EXAMPLE = path.resolve(import.meta.dirname, '../../../.env.example');
 /** Read by `loadMigrateConfig`, outside the schema. */
 const MIGRATION_ONLY = ['MIGRATION_DATABASE_URL'];
+/** Read by the start-up step that fetches the secrets from Infisical (E19-S13), before the schema; the `_FILE` variant is not listed. */
+const BEFORE_THE_SCHEMA = INFISICAL_VARIABLES.filter((name) => !name.endsWith('_FILE'));
 /**
  * Read by the compose stack and not by the server: where the app's port is published and the subnet of the stack's network
  * (E19-S04), the address Let's Encrypt writes to and the host side of the proxy's ports (E19-S05).
@@ -40,7 +43,7 @@ const assignments = text
 test('every variable of the environment schema is in .env.example, and nothing else is but what the stack reads', () => {
   const documented = assignments.map(([name]) => name).toSorted(byName);
   expect(documented).toEqual(
-    [...Object.keys(buildEnvSchema().shape), ...MIGRATION_ONLY, ...COMPOSE_ONLY].toSorted(byName),
+    [...Object.keys(buildEnvSchema().shape), ...MIGRATION_ONLY, ...BEFORE_THE_SCHEMA, ...COMPOSE_ONLY].toSorted(byName),
   );
 });
 
@@ -51,7 +54,8 @@ test('no variable is listed twice', () => {
 
 test('every secret is left empty, so the file holds no value that could be one', () => {
   const values = new Map(assignments);
-  expect(SECRET_VARIABLES.map((name) => [name, values.get(name)])).toEqual(SECRET_VARIABLES.map((name) => [name, '']));
+  const secrets = [...SECRET_VARIABLES, 'INFISICAL_CLIENT_SECRET'];
+  expect(secrets.map((name) => [name, values.get(name)])).toEqual(secrets.map((name) => [name, '']));
 });
 
 test('the file says that every secret has a _FILE variant, without listing one as a variable', () => {
