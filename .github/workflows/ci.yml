@@ -644,8 +644,8 @@ jobs:
       - name: Install Semgrep (pinned, in the runner temp directory)
         run: |
           set -eu
-          base="$RUNNER_TEMP/semgrep"
-          mkdir -p "$base"
+          # A directory of this run alone: with a venv an earlier job left behind, pipx installs nothing and makes no binary.
+          base="$(mktemp -d "$RUNNER_TEMP/semgrep.XXXXXX")"
           export PIPX_HOME="$base/pipx" PIPX_BIN_DIR="$base/bin" PIPX_MAN_DIR="$base/man"
           export SEMGREP_SETTINGS_FILE="$base/settings.yml" SEMGREP_LOG_FILE="$base/semgrep.log"
           pipx install semgrep==1.183.0

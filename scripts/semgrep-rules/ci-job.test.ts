@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { findOnPath, readText, writeExecutable } from '../ci/lib/test-support.ts';
-import { tempDir } from '../code-caps/test-support.ts';
+import { makeRepo, tempDir } from '../code-caps/test-support.ts';
 import { ciJob, ciTextOnSharedRunners, ciTextWithoutJobToken, listDir, repoText } from './test-support.ts';
 
 // E20-S01: the `semgrep` job of .github/workflows/ci.yml, and its install step run for real in bash against a stub pipx.
@@ -78,9 +78,11 @@ test('the pinned Semgrep version is an exact release and is the same in mise.tom
   expect(stepRun(INSTALL).match(/semgrep==/g)).toHaveLength(1);
 });
 
-/** Runs the install step in bash with a stub pipx that records its environment and creates a stub semgrep. */
-function install(pipxExit = 0) {
-  const temp = tempDir();
+/**
+ * Runs the install step in bash with a stub pipx that records its environment and creates a stub semgrep. Like pipx, the
+ * stub installs nothing when its home already holds the venv.
+ */
+function install(pipxExit = 0, temp = tempDir()) {
   const home = tempDir();
   const bin = tempDir();
   const files = {
@@ -91,6 +93,7 @@ function install(pipxExit = 0) {
   const stub = [
     '#!/bin/sh',
     `echo "pipx $* | PIPX_HOME=$PIPX_HOME PIPX_BIN_DIR=$PIPX_BIN_DIR PIPX_MAN_DIR=$PIPX_MAN_DIR" >> '${files.log}'`,
+    'if [ -d "$PIPX_HOME/venvs/semgrep" ]; then exit 0; fi',
     'mkdir -p "$PIPX_BIN_DIR"',
     'printf \'#!/bin/sh\\necho 1.0.0\\n\' > "$PIPX_BIN_DIR/semgrep"',
     'chmod +x "$PIPX_BIN_DIR/semgrep"',
@@ -112,10 +115,17 @@ function install(pipxExit = 0) {
   return { temp, home, files, result };
 }
 
+/** The directory the step made for this run: the one it hands to the later steps. */
+function baseOf(files: { readonly env: string }): string {
+  const settings = /^SEMGREP_SETTINGS_FILE=(.+)\/settings\.yml$/m.exec(readText(files.env))?.[1];
+  return settings ?? '';
+}
+
 test('the install step runs pipx with the pinned version and keeps every directory in the runner temp directory', () => {
   const { temp, files, result } = install();
   expect(result.status).toBe(0);
-  const base = `${temp}/semgrep`;
+  const base = baseOf(files);
+  expect(base.startsWith(`${temp}/semgrep.`)).toBe(true);
   expect(readText(files.log).trim()).toBe(
     `pipx install semgrep==${pinned} | PIPX_HOME=${base}/pipx PIPX_BIN_DIR=${base}/bin PIPX_MAN_DIR=${base}/man`,
   );
@@ -128,13 +138,22 @@ test('the install step leaves the runner user home directory empty', () => {
 });
 
 test('the install step sends Semgrep own settings and log to the runner temp directory and puts the binary on the PATH', () => {
-  const { temp, files, result } = install();
+  const { files, result } = install();
+  const base = baseOf(files);
   expect(result.stdout.trim()).toBe('1.0.0');
   expect(readText(files.env).trim().split('\n')).toEqual([
-    `SEMGREP_SETTINGS_FILE=${temp}/semgrep/settings.yml`,
-    `SEMGREP_LOG_FILE=${temp}/semgrep/semgrep.log`,
+    `SEMGREP_SETTINGS_FILE=${base}/settings.yml`,
+    `SEMGREP_LOG_FILE=${base}/semgrep.log`,
   ]);
-  expect(readText(files.path)).toBe(`${temp}/semgrep/bin\n`);
+  expect(readText(files.path)).toBe(`${base}/bin\n`);
+});
+
+test('a venv left behind in the runner temp directory by an earlier job does not stop the install', () => {
+  const temp = tempDir();
+  makeRepo(temp, { 'semgrep/pipx/venvs/semgrep/pyvenv.cfg': '' });
+  const { result } = install(0, temp);
+  expect(result.status).toBe(0);
+  expect(result.stdout.trim()).toBe('1.0.0');
 });
 
 test('a failing pipx fails the step, so the job never reaches the scan', () => {
