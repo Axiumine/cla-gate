@@ -52,7 +52,8 @@ export const SERVER_SHARDS: readonly Shard[] = [
   { name: 'shared-cla', mutate: ['src/shared/cla-*.ts'] },
   // 23 files, 798 mutants (776 on the tree of 2026-11-06, before the modules built their schemas and patterns when called and not at
   // import, which had 373 static mutants: docs/quality-gates.md, Testing, "Module-level code").
-  { name: 'config', mutate: ['src/server/config/**/*.ts'] },
+  // The Infisical client of E19-S13 (`adapters/infisical/`: 3 files, about 60 mutants) joins it: it reads the secrets that the configuration is made of.
+  { name: 'config', mutate: ['src/server/config/**/*.ts', 'src/server/adapters/infisical/**/*.ts'] },
   // The HTTP adapter (115 files and 2829 mutants with the setup routes, the webhook intake and the public verification) is cut into
   // five by file name. The nightly run 42014893309 had it whole (`http-a-v`, 2664 mutants over 108 files at e9cc6bc): 31 minutes of
   // initial test run, and the budget stopped Stryker at 138.7 minutes with mutants left.

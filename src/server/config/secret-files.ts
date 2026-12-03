@@ -14,7 +14,6 @@ type Env = Readonly<Record<string, string | undefined>>;
  * variant. `MIGRATION_DATABASE_URL` is read by the migration command only (`migrate-config.ts`), the others by the server.
  * A test walks the environment schema and fails when a field that produces a `Secret` is missing here, or when an entry
  * here has no field.
- * @internal Exported for the unit tests and the operator documentation tests (Knip ignores `@internal` exports in production mode).
  */
 export const SECRET_VARIABLES = [
   'GITHUB_APP_PRIVATE_KEY',
