@@ -1,5 +1,7 @@
 # CLA Platform
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/cla-gate/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/cla-gate)
+
 Contributor License Agreements for GitHub projects. Maintainers publish a CLA, contributors sign it once with their GitHub account, and every pull request gets an automatic `license/cla` check.
 
 > **Status: server and screens built, one browser test open.** Toolchain, schema, GitHub App core, webhook intake, login, job queue, signing routes, the screens and the E22 features are built ([details](docs/development.md#status)). This is not legal advice: have counsel review any CLA text you publish.
@@ -60,7 +62,7 @@ A maintainer opts a repository in to the public check (off by default) and paste
 [![CLA: required](<PUBLIC_BASE_URL>/api/public/repos/<githubRepoId>/badge.svg)](<PUBLIC_BASE_URL>/sign/<githubRepoId>)
 ```
 
-HTML: `<a href="<PUBLIC_BASE_URL>/sign/<githubRepoId>"><img src="<PUBLIC_BASE_URL>/api/public/repos/<githubRepoId>/badge.svg" alt="CLA: required"></a>`. Model and limits: [`docs/security.md`](docs/security.md).
+The dashboard also gives it in HTML. Model and limits: [`docs/security.md`](docs/security.md).
 
 ## Quick start
 
@@ -149,4 +151,4 @@ Everything is strict by default: 100% coverage and type coverage, zero lint find
 
 [GNU Affero General Public License v3.0](LICENSE), SPDX identifier `AGPL-3.0-only`. `package.json` sets `"license": "AGPL-3.0-only"`. Dependencies must be AGPLv3-compatible (the same set as GPLv3: permissive licences such as MIT, Apache-2.0 and BSD are fine).
 
-Why AGPL and not GPL: this is a network service. Under GPLv3, someone could run a modified copy as a hosted CLA service without publishing their changes; AGPLv3 section 13 closes that. The dashboard therefore links to the corresponding source. Running it unmodified for your own repositories, or self-hosting it inside your company, needs nothing beyond keeping that link.
+Why AGPL and not GPL: [`docs/decisions.md`](docs/decisions.md#decisions).
