@@ -329,6 +329,7 @@ Items marked (planned) do not exist yet.
 ├── scripts/leaks/               memlab wrapper logic (runner, outcome, exit guard, fixture server), app-server.ts (serves dist/web with the made-up API of app-answers.ts) and tests
 ├── scripts/qodana-gate/         tests of qodana.yaml, the token gate of the `qodana` job (it fails closed) and the exclude-comment rule
 ├── scripts/codeql-gate/         tests of .github/workflows/codeql.yml: triggers, matrix, permissions, pinned actions and the `codeql` aggregator job
+├── scripts/scorecard/           tests of .github/workflows/scorecard.yml: the restrictions of the Scorecard API, permissions, pinned actions
 ├── scripts/ci-contract.test.ts  the CI contract test; scripts/ci-contract/ holds its parts (uses, workflow, required,
 │                                package-scripts, dependabot, test-support)
 ├── src/server/docs/             tests that keep docs/privacy.md true (privacy-inventory, privacy-retention, privacy-sections; privacy-doc/ is test only)
@@ -358,6 +359,8 @@ Items marked (planned) do not exist yet.
 │                                and qodana (GitHub-hosted, required, fails closed); .github/dependabot.yml
 ├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the required job `codeql`,
 │                                all GitHub-hosted
+├── .github/workflows/scorecard.yml  OpenSSF Scorecard, published to api.scorecard.dev (README badge), GitHub-hosted
+├── .bestpractices.json                  proposed answers for the OpenSSF Best Practices form (bestpractices.dev reads it)
 ├── .code-caps-baseline.json
 ├── lefthook.yml  biome.json  eslint.config.mjs  fta.json  knip.json  vitest.config.ts
 ├── stryker.config.mjs  vitest.projects.ts  vitest.stryker.config.ts  vitest.stryker-scripts.config.ts

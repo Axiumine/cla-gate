@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Giovanni Manzoni
+#
+# OpenSSF Scorecard: scores the supply-chain practices of this repository and publishes the result to
+# api.scorecard.dev, which serves the README badge. Not a required check. scripts/scorecard/workflow.test.ts pins this file.
+#
+# Why these limits: with publish_results the Scorecard API verifies the workflow and refuses the result otherwise
+# (github.com/ossf/scorecard-action, "Workflow Restrictions"): no top-level env or defaults, no write permission at the
+# workflow level, only this job may hold id-token: write, and the job has no env, defaults, container, services or `run:`
+# step, uses only actions from the API's approved list and runs on a GitHub-hosted Ubuntu runner (docs/ci-runners.md, R2).
+#
+# Why no SARIF upload to code scanning: nothing in this repository uploads SARIF by hand
+# (scripts/semgrep-rules/wiring.test.ts), so the job needs no security-events: write. The findings are on scorecard.dev.
+#
+# Why no personal access token: the default token cannot read classic branch protection, so the Branch-Protection check
+# stays unscored. A stored token with that access is a bigger risk than the missing score.
+#
+# Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
+name: Scorecard
+
+on:
+  # Publishing works only from the default branch.
+  push:
+    branches: [main]
+  branch_protection_rule:
+  # Weekly: the checks and the advisories behind them change without a commit here.
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scorecard:
+    name: scorecard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # The OIDC token that signs the published result.
+      id-token: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Run Scorecard and publish the result
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: scorecard.json
+          results_format: json
+          publish_results: true
+          # A result the API rejects must turn the run red: the badge would go stale in silence.
+          fail_on_publish_error: true
