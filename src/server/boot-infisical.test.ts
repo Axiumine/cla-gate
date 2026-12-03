@@ -66,7 +66,6 @@ test('without INFISICAL_URL nothing happens: the environment is returned as it i
     env,
     enabled: false,
     applied: [],
-    insecureTls: false,
   });
   expect(calls).toEqual([]);
   expect(err).not.toHaveBeenCalled();
@@ -85,20 +84,10 @@ test('with the address set the secrets that are unset are filled in, and the nam
     env: { ...ON, PORT: '3000', SESSION_SECRET: VALUE, DATABASE_URL: 'postgres://x' },
     enabled: true,
     applied: ['SESSION_SECRET', 'DATABASE_URL'],
-    insecureTls: false,
   });
   expect(calls).toHaveLength(2);
   expect(err).not.toHaveBeenCalled();
   expect(signals.exitCode).toBeUndefined();
-});
-
-test('INFISICAL_INSECURE_TLS=true is passed on, so the start can say that the certificate is not checked', async () => {
-  const { err, signals } = harness();
-  const { fetch } = fakeInfisical({});
-  const result = await loadInfisicalEnv({ env: { ...ON, INFISICAL_INSECURE_TLS: 'true' }, signals, err, fetch });
-  expect(result).toMatchObject({ enabled: true, insecureTls: true });
-  const checked = await loadInfisicalEnv({ env: { ...ON, INFISICAL_INSECURE_TLS: 'false' }, signals, err, fetch });
-  expect(checked).toMatchObject({ enabled: true, insecureTls: false });
 });
 
 test('a variable the operator set is not replaced, and still counts as the instance being on', async () => {

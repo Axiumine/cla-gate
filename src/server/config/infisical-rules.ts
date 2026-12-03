@@ -3,7 +3,7 @@
 import type { ConfigIssue } from './config-issue.ts';
 
 // The rules the INFISICAL_* variables have to satisfy (E19-S13), in words and never with a value: the address, the identity,
-// the project, the environment, the folder and the switch for a certificate nobody signed. infisical-settings.ts applies them.
+// the project, the environment and the folder. infisical-settings.ts applies them.
 
 /** The environment as a map, so a name is looked up and never used as a property key. */
 export type Values = ReadonlyMap<string, string | undefined>;
@@ -40,14 +40,6 @@ function pathProblem(text: string): string | undefined {
     return 'must start with / and hold letters, digits, - _ . and / only, with no empty or .. part';
   }
   return undefined;
-}
-
-/** `INFISICAL_INSECURE_TLS`: exactly `true` or `false`, and `true` only means something for an `https://` address. */
-function tlsProblem(text: string, url: string): string | undefined {
-  if (text !== 'true' && text !== 'false') {
-    return 'must be exactly true or false';
-  }
-  return text === 'true' && !url.toLowerCase().startsWith('https:') ? 'applies to an https:// address only' : undefined;
 }
 
 /** One issue for `name` when its (set) value is not accepted by `isValid`. */
@@ -109,12 +101,9 @@ export function problemsOf(values: Values, url: string): readonly ConfigIssue[] 
   const urlRule = urlProblem(url, values.get('NODE_ENV') === 'production');
   const secretPath = given(values, 'INFISICAL_SECRET_PATH');
   const pathRule = secretPath === '' ? undefined : pathProblem(secretPath);
-  const insecure = given(values, 'INFISICAL_INSECURE_TLS');
-  const tlsRule = insecure === '' ? undefined : tlsProblem(insecure, url);
   return [
     urlRule === undefined ? undefined : { variable: 'INFISICAL_URL', rule: urlRule },
     ...requiredProblems(values),
     pathRule === undefined ? undefined : { variable: 'INFISICAL_SECRET_PATH', rule: pathRule },
-    tlsRule === undefined ? undefined : { variable: 'INFISICAL_INSECURE_TLS', rule: tlsRule },
   ].filter(isIssue);
 }

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
-import type { Logger } from 'pino';
 import { InfisicalFailure } from './adapters/infisical/failure.ts';
 import { fetchInfisicalSecrets } from './adapters/infisical/secrets.ts';
 import { reportConfigError } from './boot-config.ts';
@@ -37,8 +36,6 @@ export interface InfisicalEnv {
   readonly enabled: boolean;
   /** The names (never the values) of the variables that Infisical filled in. */
   readonly applied: readonly string[];
-  /** Whether the certificate of Infisical is accepted without being checked (`INFISICAL_INSECURE_TLS=true`): the start logs a warning. */
-  readonly insecureTls: boolean;
 }
 
 /** The line a failed read ends the start with: the variables to check and the cause, in words and numbers only. */
@@ -84,30 +81,17 @@ export async function loadInfisicalEnv(options: InfisicalBootOptions): Promise<I
     return undefined;
   }
   if (reading.kind !== 'on') {
-    return { env: options.env, enabled: false, applied: [], insecureTls: false };
+    return { env: options.env, enabled: false, applied: [] };
   }
   try {
     const fetched = await fetchInfisicalSecrets(reading.settings, { fetch: options.fetch, sleep: options.sleep });
     const merged = mergeInfisicalSecrets(options.env, fetched);
-    return { env: merged.env, enabled: true, applied: merged.applied, insecureTls: reading.settings.insecureTls };
+    return { env: merged.env, enabled: true, applied: merged.applied };
   } catch (error) {
     if (!(error instanceof InfisicalFailure)) {
       throw error;
     }
     reportConfigError(new ConfigError([issueOf(error)]), options);
     return undefined;
-  }
-}
-
-/**
- * The two lines the start logs about Infisical once the logger exists: a warning on every start that does not check the
- * certificate of Infisical (`INFISICAL_INSECURE_TLS=true`), and the NAMES (never the values) of the variables it filled.
- */
-export function logInfisical(logger: Logger, infisical: InfisicalEnv): void {
-  if (infisical.insecureTls) {
-    logger.warn('infisical.tls_verification_off');
-  }
-  if (infisical.enabled) {
-    logger.info({ variables: infisical.applied }, 'infisical.secrets_applied');
   }
 }

@@ -20,7 +20,7 @@ const BACKOFF_MS = 1000;
 const MAX_BODY_CHARS = 1024 * 1024;
 
 export interface InfisicalClientOptions {
-  /** Defaults to the global `fetch` (or, for a self-signed certificate, to `insecureFetch`), read at call time so a test that intercepts it later is seen. */
+  /** Defaults to the global `fetch`, read at call time so a test that intercepts it later is seen. */
   readonly fetch?: typeof fetch | undefined;
   /** Waits between two tries. Defaults to a timer; tests pass a recording fake. */
   readonly sleep?: ((milliseconds: number) => Promise<unknown>) | undefined;

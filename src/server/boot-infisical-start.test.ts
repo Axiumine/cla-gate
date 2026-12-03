@@ -80,23 +80,9 @@ test('the server starts on a database address and a session secret that only Inf
   const applied = run.logs.lines().filter((line) => line['msg'] === 'infisical.secrets_applied');
   expect(applied).toHaveLength(1);
   expect(applied[0]).toMatchObject({ level: 30, variables: ['DATABASE_URL'] });
-  expect(run.logs.lines().some((line) => line['msg'] === 'infisical.tls_verification_off')).toBe(false);
   expect(run.signals.exitCode).toBeUndefined();
   expect(run.said).not.toContain(IDENTITY_CANARY);
   expect(run.said).not.toContain(TOKEN);
-});
-
-test('with INFISICAL_INSECURE_TLS=true the start logs a warning that the certificate of Infisical is not checked', async () => {
-  const run = await bootWith(
-    { ...INFISICAL, INFISICAL_INSECURE_TLS: 'true' },
-    fakeInfisical({ DATABASE_URL: UNREACHABLE_DATABASE_URL }),
-  );
-  expect(run.server).toBeDefined();
-  const warnings = run.logs.lines().filter((line) => line['msg'] === 'infisical.tls_verification_off');
-  expect(warnings).toHaveLength(1);
-  expect(warnings[0]).toMatchObject({ level: 40 });
-  expect(run.logs.lines().some((line) => line['msg'] === 'infisical.secrets_applied')).toBe(true);
-  expect(run.said).not.toContain(IDENTITY_CANARY);
 });
 
 test('a secret Infisical fills in reaches the configuration: a session secret that is too short is refused by the same rules', async () => {

@@ -27,7 +27,6 @@ const SETTINGS: InfisicalSettings = {
   projectId: 'project-1',
   environment: 'prod',
   secretPath: '/cla',
-  insecureTls: false,
 };
 
 interface Call {

@@ -7,7 +7,7 @@ import type { GitHubApp } from './adapters/github/start.ts';
 import { createLogger } from './adapters/http/logger.ts';
 import { buildBootApp } from './boot-app.ts';
 import { loadConfigOrReport } from './boot-config.ts';
-import { loadInfisicalEnv, logInfisical } from './boot-infisical.ts';
+import { loadInfisicalEnv } from './boot-infisical.ts';
 import type { InstallationWiring } from './boot-installations.ts';
 import type { CreateJobQueue } from './boot-queue.ts';
 import { reconcileInBackground } from './boot-reconcile.ts';
@@ -70,7 +70,9 @@ export async function boot(options: BootOptions): Promise<RunningServer | undefi
   }
   const logger = createLogger(config, options.logDestination);
   logConfiguration(logger, config);
-  logInfisical(logger, infisical);
+  if (infisical.enabled) {
+    logger.info({ variables: infisical.applied }, 'infisical.secrets_applied');
+  }
   const started = await startGitHubAndDatabase({
     config,
     logger,

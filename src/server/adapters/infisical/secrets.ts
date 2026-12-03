@@ -4,7 +4,6 @@ import { z } from 'zod';
 import type { InfisicalSettings } from '../../config/infisical-settings.ts';
 import { InfisicalFailure } from './failure.ts';
 import { bodyOf, callWithRetries, failureOf, type InfisicalClientOptions, sendRequest } from './http.ts';
-import { insecureFetch } from './insecure-fetch.ts';
 
 // The secrets of the instance, read once at start-up from Infisical (E19-S13) over plain `fetch`: a login with the machine
 // identity (Universal Auth), then one list of the secrets of the project, environment and folder. No SDK: the official one
@@ -77,15 +76,15 @@ async function list(
 /**
  * Logs in and reads the secrets of the project, environment and folder in `settings`. Each of the two calls is tried up to
  * three times (1 s, then 2 s apart) while Infisical is unreachable or answers 5xx or 429; a refusal ends it at once.
- * The token lives for the second call only; nothing is kept. With `settings.insecureTls` the calls go through
- * {@link insecureFetch}, which does not check the certificate; an injected `fetch` always wins (the tests).
+ * The token lives for the second call only; nothing is kept. The calls go through the global `fetch` unless one is injected
+ * (the tests); the certificate is checked like for any other call (a self-signed one: docs/configuration.md).
  * @throws InfisicalFailure with the reason and the status; never a body, a token or a value.
  */
 export async function fetchInfisicalSecrets(
   settings: InfisicalSettings,
   options: InfisicalClientOptions = {},
 ): Promise<ReadonlyMap<string, string>> {
-  const send: typeof fetch = options.fetch ?? (settings.insecureTls ? insecureFetch : fetch);
+  const send: typeof fetch = options.fetch ?? fetch;
   const token = await callWithRetries(options, () => login(settings, send, options));
   return callWithRetries(options, () => list(settings, send, options, token));
 }

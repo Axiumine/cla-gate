@@ -15,6 +15,8 @@ const EXAMPLE = path.resolve(import.meta.dirname, '../../../.env.example');
 const MIGRATION_ONLY = ['MIGRATION_DATABASE_URL'];
 /** Read by the start-up step that fetches the secrets from Infisical (E19-S13), before the schema; the `_FILE` variant is not listed. */
 const BEFORE_THE_SCHEMA = INFISICAL_VARIABLES.filter((name) => !name.endsWith('_FILE'));
+/** Node's own variable, documented for an Infisical with a self-signed certificate: the server never reads it. */
+const NODE_OWN = ['NODE_TLS_REJECT_UNAUTHORIZED'];
 /**
  * Read by the compose stack and not by the server: where the app's port is published and the subnet of the stack's network
  * (E19-S04), the address Let's Encrypt writes to and the host side of the proxy's ports (E19-S05).
@@ -43,7 +45,13 @@ const assignments = text
 test('every variable of the environment schema is in .env.example, and nothing else is but what the stack reads', () => {
   const documented = assignments.map(([name]) => name).toSorted(byName);
   expect(documented).toEqual(
-    [...Object.keys(buildEnvSchema().shape), ...MIGRATION_ONLY, ...BEFORE_THE_SCHEMA, ...COMPOSE_ONLY].toSorted(byName),
+    [
+      ...Object.keys(buildEnvSchema().shape),
+      ...MIGRATION_ONLY,
+      ...BEFORE_THE_SCHEMA,
+      ...NODE_OWN,
+      ...COMPOSE_ONLY,
+    ].toSorted(byName),
   );
 });
 
