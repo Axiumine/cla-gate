@@ -88,8 +88,6 @@
   "delivery_mitm_status": "Met",
   "delivery_mitm_justification": "Source is delivered over HTTPS from GitHub.",
   "delivery_unsigned_status": "Met",
-  "vulnerabilities_fixed_60_days_status": "Met",
-  "vulnerabilities_fixed_60_days_justification": "Trivy and Dependabot; no open Dependabot alert on 2026-12-03.",
   "no_leaked_credentials_status": "Met",
   "no_leaked_credentials_justification": "Trivy secret scan in the pre-commit hook and in CI.",
   "static_analysis_status": "Met",
