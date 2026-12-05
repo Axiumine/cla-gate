@@ -77,7 +77,7 @@ async function list(
  * Logs in and reads the secrets of the project, environment and folder in `settings`. Each of the two calls is tried up to
  * three times (1 s, then 2 s apart) while Infisical is unreachable or answers 5xx or 429; a refusal ends it at once.
  * The token lives for the second call only; nothing is kept. The calls go through the global `fetch` unless one is injected
- * (the tests); the certificate is checked like for any other call (a self-signed one: docs/configuration.md).
+ * (the tests); the certificate is checked like for any other call (a private CA: docs/configuration.md).
  * @throws InfisicalFailure with the reason and the status; never a body, a token or a value.
  */
 export async function fetchInfisicalSecrets(
