@@ -22,7 +22,18 @@ const READS = new Set([
   'access',
   'accessSync',
   'existsSync',
+  // The members that go with a read through an open descriptor: its metadata, the release of it, and the flags (a value).
+  'fstat',
+  'fstatSync',
+  'close',
+  'closeSync',
+  'constants',
 ]);
+/**
+ * `openSync` is a read only when the file is opened `O_RDONLY`, which a member name cannot tell. The files that open one are listed
+ * here, and the test after the guard reads their call, so another file (or another flag) still fails the guard.
+ */
+const OPENS_READ_ONLY = ['src/server/config/secret-files.ts'];
 const FS_MODULES = new Set(['node:fs', 'node:fs/promises', 'fs', 'fs/promises']);
 
 function fileSystemImports(file: ts.SourceFile): ts.ImportClause[] {
@@ -87,9 +98,17 @@ test('the guard reads the production sources and finds the four that read files'
 
 test('no production source writes to the file system: every member of fs it uses is a read', () => {
   const writes = [...usedMembers].flatMap(([file, members]) =>
-    members.filter((member) => !READS.has(member)).map((member) => `${file}: ${member}`),
+    members
+      .filter((member) => !READS.has(member) && !(member === 'openSync' && OPENS_READ_ONLY.includes(file)))
+      .map((member) => `${file}: ${member}`),
   );
   expect(writes).toEqual([]);
+});
+
+test.each(OPENS_READ_ONLY)('%s opens its file read-only, and only that one way', (file) => {
+  const source = readText(path.join(ROOT, file));
+  expect(source.match(/\bfs\.openSync\(/g)).toHaveLength(1);
+  expect(source).toMatch(/\bfs\.openSync\(file, fs\.constants\.O_RDONLY \| fs\.constants\.O_NONBLOCK\)/);
 });
 
 test.each([
