@@ -2,12 +2,14 @@
 # Copyright (C) 2026 Giovanni Manzoni
 #
 # Actions are pinned to full commit SHAs, so Dependabot is what keeps them current (it rewrites the SHA and the
-# version comment together). The cooldown keeps brand-new releases out for a week, on top of Yarn's one-day
+# version comment together). Its pull requests target `dev`, like every other change (CONTRIBUTING.md, "Branches"); Dependabot
+# reads this file from the default branch, so `target-branch` takes effect once `main` has been fast-forwarded to `dev`. The cooldown keeps brand-new releases out for a week, on top of Yarn's one-day
 # npmMinimalAgeGate. Dependabot opens PRs only; nothing here merges anything.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday
@@ -21,6 +23,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /
+    target-branch: dev
     schedule:
       interval: weekly
       day: monday

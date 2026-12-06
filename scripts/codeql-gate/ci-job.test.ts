@@ -83,9 +83,9 @@ function step(name: string) {
   return found;
 }
 
-test('the workflow runs on pull requests, pushes to main, a weekly schedule and by hand, and on nothing else', () => {
+test('the workflow runs on pull requests, pushes to dev and main, a weekly schedule and by hand, and on nothing else', () => {
   expect(workflow.name).toBe('CodeQL');
-  expect(workflow.on.push.branches).toEqual(['main']);
+  expect(workflow.on.push.branches).toEqual(['dev', 'main']);
   expect(workflow.on.schedule).toHaveLength(1);
   expect(workflow.on.schedule[0]?.cron).toMatch(/^\d{1,2} \d{1,2} \* \* [0-6]$/);
 });

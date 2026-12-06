@@ -38,9 +38,9 @@ test('the job is informative: it waits for no job and no job waits for it, so it
   expect(ciText).not.toMatch(/- container$/m);
 });
 
-test('the job runs on every pull request and every push to main: no condition keeps it away', () => {
+test('the job runs on every pull request and every push to dev: no condition keeps it away', () => {
   expect(job.if).toBeUndefined();
-  expect(ciText).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]/m);
+  expect(ciText).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[dev\]/m);
 });
 
 test('the job starts with the preflight (a Docker daemon and Compose v2) and keeps tool state in the runner temp directory', () => {

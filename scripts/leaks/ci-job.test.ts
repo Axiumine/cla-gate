@@ -48,8 +48,8 @@ test('the job is named leaks, waits for coverage, runs on the shared self-hosted
   expect(job['timeout-minutes']).toBe(60);
 });
 
-test('the workflow also runs for release candidate tags (v*), next to main, the weekly schedule and a manual run', () => {
-  expect(workflow.on.push).toEqual({ branches: ['main'], tags: ['v*'] });
+test('the workflow also runs for release candidate tags (v*), next to dev, the weekly schedule and a manual run', () => {
+  expect(workflow.on.push).toEqual({ branches: ['dev'], tags: ['v*'] });
   expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * 0' }]);
   expect(workflow.on.workflow_dispatch).toBeDefined();
   expect(workflow.on.pull_request).toBeNull();
