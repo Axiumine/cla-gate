@@ -118,6 +118,7 @@ Everything is strict by default: 100% coverage and type coverage, zero lint find
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Operating contract: hard rules |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | PR flow, branch protection, dependency licences |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
 | [docs/development.md](docs/development.md) | Status, setup, every `package.json` script |
 | [docs/configuration.md](docs/configuration.md) | Environment variables |
