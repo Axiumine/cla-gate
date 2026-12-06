@@ -1,6 +1,7 @@
 # CLA Platform
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/cla-gate/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/cla-gate)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17525/badge)](https://www.bestpractices.dev/projects/17525)
 
 Contributor License Agreements for GitHub projects. Maintainers publish a CLA, contributors sign it once with their GitHub account, and every pull request gets an automatic `license/cla` check.
 

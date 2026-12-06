@@ -13,7 +13,7 @@
 # (scripts/semgrep-rules/wiring.test.ts), so the job needs no security-events: write. The findings are on scorecard.dev.
 #
 # Why no personal access token: the default token cannot read classic branch protection, so the Branch-Protection check
-# stays unscored. A stored token with that access is a bigger risk than the missing score.
+# is scored from the public data only. A stored token with that access is a bigger risk than the lower score.
 #
 # Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
 name: Scorecard
