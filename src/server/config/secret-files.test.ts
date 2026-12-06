@@ -176,12 +176,12 @@ test.each([
   ['a directory', (files: ReturnType<typeof secretDirectory>) => files.root],
   ['a file over 64 KiB', (files: ReturnType<typeof secretDirectory>) => files.write('big', 'x'.repeat(65_537))],
 ])('the file is closed once, after %s', (_label, make) => {
-  const open = vi.spyOn(fs, 'openSync');
   const close = vi.spyOn(fs, 'closeSync');
   resolveSecretFiles({ SESSION_SECRET_FILE: make(secretDirectory()) }, ONLY);
-  expect(open).toHaveBeenCalledTimes(1);
   expect(close).toHaveBeenCalledTimes(1);
-  expect(close).toHaveBeenCalledWith(open.mock.results[0]?.value);
+  const [descriptor = -1] = close.mock.calls[0] ?? [];
+  expect(descriptor).toBeGreaterThan(2);
+  expect(() => fs.fstatSync(descriptor)).toThrow('EBADF');
 });
 
 test('the file is closed when the read fails', () => {
