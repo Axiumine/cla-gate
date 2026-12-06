@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# CodeQL code scanning, advanced setup, and a required check on main: `codeql` (the job below) joins `static`, `coverage` and
+# CodeQL code scanning, advanced setup, and a required check on dev and main: `codeql` (the job below) joins `static`, `coverage` and
 # `qodana`. The names are what branch protection lists (CONTRIBUTING.md, "Repository protection"): renaming a job breaks the
 # rule. scripts/codeql-gate/ci-job.test.ts pins this file.
 #
@@ -32,7 +32,8 @@ name: CodeQL
 on:
   pull_request:
   push:
-    branches: [main]
+    # main as well: a push there (the fast-forward of main to dev) renews the code scanning alerts of the default branch.
+    branches: [dev, main]
   # Weekly run on the default branch: new CodeQL queries find old code that no pull request touched.
   schedule:
     - cron: "41 4 * * 1"

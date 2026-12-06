@@ -57,7 +57,7 @@ Database: PostgreSQL on **`postgres.gio.lan`**. Never run Docker, directly or by
 
 ## Branch protection
 
-- No direct pushes to `main`: every change goes through a PR whose checks pass.
+- Every change is a PR into `dev` whose checks pass; `main` only takes a green `dev`.
 - Required checks: `static`, `coverage`, `qodana` and `codeql` (exact job names; renaming one breaks the rule; `qodana` fails closed).
 - Flow, emergency unblock, commit policy, when a job may become required (`leaks` never): [`CONTRIBUTING.md`](CONTRIBUTING.md); runners and fork approval: [`docs/ci-runners.md`](docs/ci-runners.md).
 

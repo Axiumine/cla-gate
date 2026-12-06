@@ -129,7 +129,7 @@ test('the schedule is a weekly cron on the default branch, next to the existing 
   expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * 0' }]);
   expect(workflow.on.pull_request).toBeDefined();
   // The v* tags are the release candidates that the leaks job (E20-S07) also runs for.
-  expect(workflow.on.push).toEqual({ branches: ['main'], tags: ['v*'] });
+  expect(workflow.on.push).toEqual({ branches: ['dev'], tags: ['v*'] });
 });
 
 test('a queued weekly, manual or tag run is not replaced by a push: the event name is part of the concurrency group', () => {
