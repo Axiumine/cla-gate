@@ -79,7 +79,7 @@ export function withoutQodanaJob(workflow: string): string {
  * `postgres`, of `postgres-parity` and of `server-soak` (docs/ci-runners.md, The LAN PostgreSQL server).
  * scripts/ci/ci-postgres-job.test.ts pins exactly where it is.
  */
-const LAN_SECRET_LINE = /\n {10}(?:CI_)?DATABASE_URL: \$\{\{ secrets\.CI_DATABASE_URL \}\}(?=\n|$)/g;
+const LAN_SECRET_LINE = /\n {10}(?:CI_)?DATABASE_URL: \$\{\{ secrets\.CI_DATABASE_URL }}(?=\n|$)/g;
 const LAN_JOB = /\n {2}(?:postgres|postgres-parity|server-soak):\n[\s\S]*?(?=\n {2}[\w-]+:\n|$)/g;
 
 /** `workflow` without the lines that hand the LAN secret to a step, in the jobs that may hold it and nowhere else. */

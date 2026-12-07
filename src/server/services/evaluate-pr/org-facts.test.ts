@@ -113,6 +113,23 @@ test('no candidates, no members: the organisation is a fact with nobody in it', 
   expect(isOrgMember).not.toHaveBeenCalled();
 });
 
+test('a lookup that fails fails the facts only after the other lookups of its group have ended', async () => {
+  const held = Promise.withResolvers<OrgMembershipVerdict>();
+  const failure = new Error('rate limited');
+  const service: OrgMembership = {
+    isOrgMember: ({ userGithubId }) => (userGithubId === person(1).id ? Promise.reject(failure) : held.promise),
+  };
+  let over = false;
+  const run = readOrgMembers(service, INSTALLATION, ORG, [person(1), person(2)]).finally(() => {
+    over = true;
+  });
+  const outcome = expect(run).rejects.toBe(failure);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(over).toBe(false);
+  held.resolve('member');
+  await outcome;
+});
+
 test('a lookup that fails fails the facts, with its error', async () => {
   const failure = new Error('rate limited');
   const service: OrgMembership = { isOrgMember: () => Promise.reject(failure) };

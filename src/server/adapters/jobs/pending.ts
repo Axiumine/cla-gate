@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import { joinAll } from '../../services/join-all.ts';
 import type { PendingJobs, PendingWorkTarget } from '../../services/ports/jobs.ts';
 import type { Boss } from './boss.ts';
 import type { QueueName } from './queues.ts';
@@ -39,7 +40,7 @@ export class PgBossPendingJobs implements PendingJobs {
   async cancelForPullRequest(target: PendingWorkTarget): Promise<number> {
     const { githubInstallationId, githubRepoId, prNumber, headShas } = target;
     const repository = { githubInstallationId, githubRepoId };
-    const counts = await Promise.all([
+    const counts = await joinAll([
       ...BY_PULL_REQUEST.map((queue) => this.#cancelWaiting(queue, { ...repository, prNumber })),
       ...headShas.map((headSha) => this.#cancelWaiting(BY_HEAD_SHA, { ...repository, headSha })),
     ]);

@@ -18,9 +18,8 @@ const smoke = process.env['SMOKE'] === '1';
 export default defineConfig({
   test: {
     fileParallelism: filesInParallel(process.env),
-    // The tooling tests start real processes (Semgrep, Trivy, ESLint, git, Stryker); on a busy machine that takes longer than
-    // the default 5 s and failed whole pre-push runs without a wrong result. The limit only tells slow from hung. The `server`
-    // project sets its own, and the scripts scope of the mutation gate does not read this file.
+    // For the `web` project: on a busy machine a test takes longer than the default 5 s without a wrong result. The limit
+    // only tells slow from hung. The `scripts` and `server` projects set their own (vitest.projects.ts).
     testTimeout: 60_000,
     projects: [scriptsProject, serverProject, webProject, ...(smoke ? [smokeProject] : [])],
     coverage: {

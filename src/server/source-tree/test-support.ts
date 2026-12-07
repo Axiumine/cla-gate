@@ -12,7 +12,8 @@ const STRYKER_SANDBOX = /[\\/]\.stryker-tmp[\\/]sandbox-[^\\/]+(?=[\\/]|$)/;
  * every mutant of a file is in it behind a switch, and a string that was the argument of a call is a conditional expression. A
  * scan of the source that read the copy would be reading that, and not the code as written, and would report what is not in the
  * code. A test that scans the source takes its root from here: the same directory of the repository, which Stryker leaves
- * alone. Outside a sandbox the answer is `directory`.
+ * alone. So does a test that asks git about files of the repository: git ignores the sandbox, so it lists and blames nothing
+ * there. Outside a sandbox the answer is `directory`.
  */
 export function sourceTree(directory: string): string {
   return directory.replace(STRYKER_SANDBOX, '');

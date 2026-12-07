@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import process from 'node:process';
 import type { TestProject } from 'vitest/node';
-import { openAdmin, pause } from '../../../../scripts/ci/lib/pg-database.ts';
+import { type Admin, openAdmin, pause } from '../../../../scripts/ci/lib/pg-database.ts';
 import { createRunDatabase, removeRunDatabase } from './run-database/test-support.ts';
 import { ALLOW_APP_DATABASE, refuseAppDatabase, testDatabaseUrl } from './test-database-guard/test-support.ts';
 
@@ -20,13 +20,11 @@ export type SetupProject = Pick<TestProject, 'provide'>;
 
 const randomHex = (): string => randomBytes(6).toString('hex');
 
-/** Makes the database of a run, unless the one `url` names is an application database, and returns its name. */
-async function makeRunDatabase(url: string, env: SetupEnv, hex: string): Promise<string> {
+/** Runs `work` on a connection of its own to the database `url` names, closed afterwards whether the work failed or not. */
+async function withAdmin<T>(url: string, work: (admin: Admin) => Promise<T>): Promise<T> {
   const admin = await openAdmin(url);
   try {
-    const { [ALLOW_APP_DATABASE]: allowed } = env;
-    await refuseAppDatabase(admin, allowed);
-    return await createRunDatabase(admin, env, hex, pause);
+    return await work(admin);
   } finally {
     await admin.end();
   }
@@ -49,16 +47,15 @@ export async function setupTestDatabase(
     project.provide('testDatabaseUrl', undefined);
     return undefined;
   }
-  const name = await makeRunDatabase(url, env, random());
+  const hex = random();
+  // The database of the run is made only when the named one is no application database.
+  const name = await withAdmin(url, async (admin) => {
+    const { [ALLOW_APP_DATABASE]: allowed } = env;
+    await refuseAppDatabase(admin, allowed);
+    return createRunDatabase(admin, env, hex, pause);
+  });
   project.provide('testDatabaseUrl', testDatabaseUrl(url, name));
-  return async () => {
-    const again = await openAdmin(url);
-    try {
-      await removeRunDatabase(again, name, env, pause);
-    } finally {
-      await again.end();
-    }
-  };
+  return () => withAdmin(url, (admin) => removeRunDatabase(admin, name, env, pause));
 }
 
 /**

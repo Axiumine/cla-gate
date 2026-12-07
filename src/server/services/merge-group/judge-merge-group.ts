@@ -13,7 +13,7 @@ import type { ListingScope } from '../evaluate-pr/commit-history.ts';
 import { collectCommits } from '../evaluate-pr/commit-listing.ts';
 import type { EvaluatePrPorts } from '../evaluate-pr/evaluate-pr-ports.ts';
 import { readEvaluationInput, type Tenant } from '../evaluate-pr/evaluation-facts.ts';
-import { mapConcurrently } from '../map-concurrently.ts';
+import { mapJoined } from '../map-concurrently.ts';
 import { discoverMembers } from './member-discovery.ts';
 
 // The judgement of a merge group (E22-S01), apart from the protocol of the job (evaluate-merge-group.ts) to keep each file small:
@@ -90,7 +90,7 @@ export async function judge(ports: EvaluatePrPorts, job: Job, scope: MemberScope
   if (discovered.kind === 'undetermined') {
     return UNDETERMINED;
   }
-  const evaluated = await mapConcurrently(discovered.numbers, MEMBER_CONCURRENCY, (number) =>
+  const evaluated = await mapJoined(discovered.numbers, MEMBER_CONCURRENCY, (number) =>
     evaluateMember(ports, scope, number),
   );
   const members = evaluated.filter((member): member is MemberResult => member !== null);

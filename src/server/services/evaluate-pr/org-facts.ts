@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import type { GithubId } from '../../../shared/github-id.ts';
 import { type AllowlistEntry, type ExtractedActor, matchAllowlist } from '../../domain/evaluation/index.ts';
+import { joinAll } from '../join-all.ts';
 import type { OrgMembership } from '../org-membership.ts';
 
 // The organisation membership facts of an evaluation (E07-S04). The engine treats an organisation without a fact as having
@@ -62,7 +63,7 @@ export async function readOrgMembers(
   const members = new Set<number>();
   for (let from = 0; from < candidates.length; from += LOOKUPS_AT_ONCE) {
     const chunk = candidates.slice(from, from + LOOKUPS_AT_ONCE);
-    const asked = await Promise.all(
+    const asked = await joinAll(
       chunk.map(async (person) => ({
         person,
         verdict: await membership.isOrgMember({ githubInstallationId, userGithubId: person.id, login: person.login }),
