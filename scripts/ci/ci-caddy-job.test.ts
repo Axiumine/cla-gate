@@ -46,7 +46,11 @@ test('the helper validates, then always removes the container of this run, and n
 test('the job has no container, no services, no permissions of its own, no secret and no published port', () => {
   expect(job.permissions).toBeUndefined();
   expect(job.env).toBeUndefined();
-  expect(job.steps.filter((step) => step['continue-on-error'] !== undefined || step.env !== undefined)).toEqual([]);
+  expect(job.steps.filter((step) => step['continue-on-error'] !== undefined)).toEqual([]);
+  // The one step with an environment of its own is the guard of the stage branch (ci-stages.test.ts pins it).
+  expect(job.steps.filter((step) => step.env !== undefined).map((step) => step.name)).toEqual([
+    'Require the stage branch',
+  ]);
   const text = ciText.slice(ciText.indexOf('\n  caddy:\n'), ciText.indexOf('\n  # The container smoke test'));
   expect(text).not.toMatch(/^ +(container|services|ports):/m);
   expect(text).not.toContain('secrets.');

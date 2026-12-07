@@ -76,6 +76,7 @@ test('the steps are the standard Node and Yarn setup, then Trivy, its cache, and
     'Preflight (runner capabilities)',
     'Keep tool state in the runner temp directory',
     'Check out the repository',
+    'Require the stage branch',
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Restore the Yarn cache',

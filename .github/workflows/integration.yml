@@ -6,6 +6,10 @@
 # commit reaches testing or main (CONTRIBUTING.md, "Branches"). `postgres` and `e2e` are the exact job names that `testing`
 # requires: a fast-forward of `testing` to a commit of dev needs both green on that commit.
 #
+# A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
+# right after the checkout unless the ref is refs/heads/dev (the step `Require the stage branch`; `postgres` fails with its
+# shards): a commit that never reached dev does not collect these checks by mistake.
+#
 # Runners: the jobs that run code of the repository run on the shared self-hosted runner, the literal list
 # [self-hosted, Linux, X64, cla-ci]; the closing job `postgres` only reads a result and runs on ubuntu-24.04.
 # docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
@@ -22,7 +26,7 @@ name: Integration
 on:
   push:
     branches: [dev]
-  # A run by hand, for a person who asks for one.
+  # A run by hand, for a person who asks for one: on dev only (every job fails elsewhere).
   workflow_dispatch:
 
 permissions:
@@ -115,6 +119,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -254,6 +268,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -383,6 +407,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -478,6 +512,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

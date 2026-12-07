@@ -94,10 +94,14 @@ test('the only docker commands in the job are the two compose checks: the rest g
   expect(runs.join('\n')).not.toMatch(/docker (run|rm|pull|build|push|login|network|volume)/);
 });
 
-test('the job has no container, no services, no permissions, no environment, no secret and no published port', () => {
+test('the job has no container, no services, no permissions, no environment of its own, no secret and no published port', () => {
   expect(job.permissions).toBeUndefined();
   expect(job.env).toBeUndefined();
-  expect(job.steps.filter((step) => step['continue-on-error'] !== undefined || step.env !== undefined)).toEqual([]);
+  expect(job.steps.filter((step) => step['continue-on-error'] !== undefined)).toEqual([]);
+  // The one step with an environment of its own is the guard of the stage branch (ci-stages.test.ts pins it).
+  expect(job.steps.filter((step) => step.env !== undefined).map((step) => step.name)).toEqual([
+    'Require the stage branch',
+  ]);
   expect(text).not.toMatch(/^ +(container|services|ports):/m);
   expect(text).not.toContain('secrets.');
   expect(text).not.toContain('--publish');

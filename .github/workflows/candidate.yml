@@ -8,6 +8,10 @@
 # `leaks` are the exact job names that `main` requires. The mutation gate is not part of the stage yet: mutation.yml, by hand
 # and on release tags.
 #
+# A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
+# right after the checkout unless the ref is refs/heads/testing (the step `Require the stage branch`): a commit that never
+# travelled to testing does not collect the checks that `main` requires by mistake.
+#
 # Runners: the jobs that run on the shared self-hosted runner spell it as the literal list [self-hosted, Linux, X64, cla-ci].
 # `qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN), which the runner policy keeps off the shared runners,
 # so it runs on the literal ubuntu-24.04 (GitHub-hosted, a fresh virtual machine per run). docs/ci-runners.md is the policy,
@@ -95,6 +99,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/testing
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -191,6 +205,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/testing
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -286,6 +310,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/testing
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -377,6 +411,16 @@ jobs:
         with:
           persist-credentials: false
           clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/testing
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

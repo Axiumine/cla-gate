@@ -153,3 +153,106 @@ test('an unset result is red, not an "unbound variable" of set -u', () => {
   expect(run.status).toBe(1);
   expect(run.out).toContain('::error title=PostgreSQL::');
 });
+
+// --------------------------------------------------------------------------- a stage runs on its own branch only
+// `workflow_dispatch` can start a stage on any branch, and a check counts for its commit wherever it ran. So a job of a
+// stage fails there before anything of the commit runs. A step and not an `if` on the job: a skipped job counts as passed.
+
+const GUARD = 'Require the stage branch';
+const STAGE_BRANCHES = [
+  ['integration.yml', 'refs/heads/dev'],
+  ['candidate.yml', 'refs/heads/testing'],
+] as const;
+
+/** The jobs of a stage that check out the commit: all but the closing job of the shards, which fails when they do. */
+const guarded = (name: string) =>
+  Object.keys(workflow(name).jobs)
+    .filter((id) => id !== 'postgres')
+    .map((id) => ({ id, job: ciJob(id) }));
+
+test.each(STAGE_BRANCHES)('every job of %s fails right after the checkout unless the ref is %s', (name, ref) => {
+  const scripts = new Set<string>();
+  expect(guarded(name)).toHaveLength(4);
+  for (const { id, job } of guarded(name)) {
+    const names = job.steps.map((each) => each.name);
+    const at = names.indexOf(GUARD);
+    expect(at, id).toBe(names.indexOf('Check out the repository') + 1);
+    expect(job.if, id).toBeUndefined();
+    expect(job['continue-on-error'], id).toBeUndefined();
+    const step = job.steps.at(at);
+    expect(step?.if, id).toBeUndefined();
+    expect(step?.['continue-on-error'], id).toBeUndefined();
+    expect(step?.env, id).toEqual({ STAGE_REF: ref });
+    expect(step?.run, id).not.toContain('${{');
+    scripts.add(step?.run ?? '');
+  }
+  expect(scripts.size).toBe(1);
+});
+
+/** Runs the guard of the first job of a stage in bash, with exactly the variables given and the stage's own STAGE_REF. */
+function guardStep(name: string, variables: Readonly<Record<string, string>>) {
+  const step = guarded(name)[0]?.job.steps.find((each) => each.name === GUARD);
+  const env = z.object({ STAGE_REF: z.string() }).parse(step?.env);
+  const result = spawnSync(findOnPath('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step?.run ?? ''], {
+    env: { PATH: path.dirname(findOnPath('bash')), ...env, ...variables },
+    encoding: 'utf8',
+  });
+  return { status: result.status, out: result.stdout };
+}
+
+test.each(STAGE_BRANCHES)('the guard of %s lets %s through, silently', (name, ref) => {
+  expect(guardStep(name, { GITHUB_REF: ref })).toEqual({ status: 0, out: '' });
+});
+
+test.each(
+  STAGE_BRANCHES.flatMap(([name, ref]) =>
+    [
+      'refs/heads/main',
+      'refs/heads/feature',
+      `${ref}2`,
+      `${ref}/x`,
+      ref.replace('refs/heads/', 'refs/tags/'),
+      'refs/pull/1/merge',
+      ...STAGE_BRANCHES.map(([, other]) => other).filter((other) => other !== ref),
+      '',
+    ].map((other) => [name, other] as const),
+  ),
+)('the guard of %s is red for the ref %j and names it', (name, ref) => {
+  const run = guardStep(name, { GITHUB_REF: ref });
+  expect(run.status).toBe(1);
+  expect(run.out).toContain('::error title=Stage branch::');
+  expect(run.out).toContain(`not for '${ref}'`);
+});
+
+test.each(STAGE_BRANCHES)('the guard of %s is red when the runner gives no ref at all', (name) => {
+  expect(guardStep(name, {}).status).toBe(1);
+});
+
+// --------------------------------------------------------------------------- the maintainer commands
+
+const contexts = z.object({ strict: z.boolean(), contexts: z.array(z.string()) });
+// PATCH writes the checks alone, PUT the whole protection of a branch.
+const protection = z.union([
+  contexts,
+  z.object({ required_status_checks: contexts }).transform((all) => all.required_status_checks),
+]);
+
+/** What the commands of CONTRIBUTING.md write for each branch: the body of each `gh api` call on its protection. */
+function maintainerCommands() {
+  const parts = repoText('CONTRIBUTING.md').split("--input - <<'JSON'\n");
+  return parts.slice(1).flatMap((body, index) => {
+    const before = parts.at(index) ?? '';
+    const command = before.slice(before.lastIndexOf('\n') + 1);
+    const branch = /branches\/(\w+)\/protection/.exec(command)?.[1];
+    const json: unknown = branch === undefined ? undefined : JSON.parse(body.slice(0, body.indexOf('JSON')));
+    return branch === undefined ? [] : [{ branch, ...protection.parse(json) }];
+  });
+}
+
+// Nothing runs `static` or `coverage` again after a merge, and a squash or rebase merge gives dev a new commit. Only a
+// strict `dev` (the pull request is up to date with it) makes that commit's tree the one the checks judged.
+test('the maintainer commands require exactly the checks of each branch, and a pull request up to date with dev', () => {
+  expect(maintainerCommands()).toEqual(
+    REQUIRED.map((stage) => ({ branch: stage.branch, strict: stage.branch === 'dev', contexts: stage.checks })),
+  );
+});

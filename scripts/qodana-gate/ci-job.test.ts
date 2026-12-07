@@ -89,6 +89,7 @@ test('the steps are the token gate, the standard setup, the scan and the SARIF u
   expect(job.steps.map((each) => each.name)).toEqual([
     GATE,
     'Check out the repository',
+    'Require the stage branch',
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Install dependencies',
@@ -167,7 +168,12 @@ test('QODANA_TOKEN is read in two places only, the gate and the scan, and no oth
   expect(uses).toEqual(['QODANA_TOKEN', 'QODANA_TOKEN']);
   expect(step(GATE).env).toEqual({ HAS_TOKEN: expression("secrets.QODANA_TOKEN != ''") });
   expect(step(SCAN).env).toEqual({ QODANA_TOKEN: expression('secrets.QODANA_TOKEN') });
-  expect(job.steps.filter((each) => each.env !== undefined).map((each) => each.name)).toEqual([GATE, SCAN]);
+  // The third step with an environment is the guard of the stage branch (scripts/ci/ci-stages.test.ts), which holds no secret.
+  expect(job.steps.filter((each) => each.env !== undefined).map((each) => each.name)).toEqual([
+    GATE,
+    'Require the stage branch',
+    SCAN,
+  ]);
 });
 
 test('the jobs on the shared runners never see a secret: the CI workflows without the qodana job have none', () => {

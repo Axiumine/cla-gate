@@ -8,7 +8,7 @@ How a change gets into `dev`, and from there into `testing` and `main`. The hard
 2. Run `yarn gate` before you push (the pre-push hook runs it too). It runs locally what the CI jobs `static` and `coverage` run, and the `semgrep` and `trivy` scans of a later stage; `codeql` runs in CI only (scripts and setup: [`docs/development.md`](docs/development.md)).
 3. Add a line under `[Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md), in the matching Keep a Changelog group (Added, Changed, Deprecated, Removed, Fixed, Security). **Every pull request does**, docs-only ones included.
 4. Update the document that owns any decision you changed in the same pull request (the table in [`CLAUDE.md`](CLAUDE.md) says which one), and the epic file and index ([`docs/EPICS_STORIES.md`](docs/EPICS_STORIES.md)) when a story's status or wording changes. A story's acceptance criteria are part of its definition of done.
-5. Open the pull request. `static`, `coverage` and `codeql` must pass and every conversation must be resolved. Merge with squash or rebase (linear history). The checks that need Docker, a database or a browser run after the merge, on `dev` (see Branches); a red one there is fixed by another pull request.
+5. Open the pull request. `static`, `coverage` and `codeql` must pass on a branch that is up to date with `dev`, and every conversation must be resolved. Merge with squash or rebase (linear history). The checks that need Docker, a database or a browser run after the merge, on `dev` (see Branches); a red one there is fixed by another pull request.
 6. A pull request from a fork runs nothing until the maintainer has read the whole diff and approved the run (see Repository protection and [`docs/ci-runners.md`](docs/ci-runners.md)). The checks of a pull request need no secret, so a fork's pull request can pass them like any other.
 
 ## Branches
@@ -28,6 +28,7 @@ A commit travels `dev`, then `testing`, then `main` (maintainer's decision, 2026
 - Of several merges in a row, GitHub may drop the integration run of the commits in between (one pending run per concurrency group): promote the newest green one.
 - The pre-push hook skips the gate for such a promotion and for nothing else ([`docs/toolchain.md`](docs/toolchain.md), hook pipeline).
 - `codeql.yml` is the one exception to "runs once": it also runs on a push to `dev` and to `main`, which gives code scanning its baseline of those branches. Every workflow but Scorecard can also be started by hand.
+- By hand, `integration.yml` runs on `dev` only and `candidate.yml` on `testing` only: on any other ref every job fails right after the checkout, so a commit that never travelled that far does not collect their checks. It guards against a mistake, not against whoever can push a branch, who can also change the file on it.
 - The mutation gate belongs to no stage and no branch requires it: a cold run of its shards holds the one runner for days. It runs on the pushes to `testing` and becomes a required check of `main` once a full run takes 8 hours or less on a new server (maintainer, 2026-12-07). Until then a `v*` tag starts it and nothing else.
 - `main` stays the default branch: Scorecard publishes its result only from it, the README badges and the Best Practices entry read it, Dependabot's configuration comes from it, and GitHub offers a manual run only for a workflow that it has.
 
@@ -39,7 +40,7 @@ Commit or push only when asked (agents and tooling included). Do not rewrite his
 
 Repo: `Axiumine/cla-gate` (public, default branch `main`). Branch protection on `dev` (set 2026-12-06), `testing` (set 2026-12-06) and `main` (set 2026-11-01), applied to admins too (`enforce_admins`):
 
-- Required status checks, not strict: on `dev` `static`, `coverage` and `codeql`; on `testing` `postgres` and `e2e`; on `main` `semgrep`, `trivy`, `qodana` and `leaks` (this allocation takes effect when the maintainer runs the commands below). These are the exact job names the workflows must use; renaming a job breaks the rule. All fail closed: `qodana` is red when `QODANA_TOKEN` is missing (never skipped, because a skipped required job counts as passing), and `coverage`, `codeql` and `postgres` close a matrix and are red unless every leg succeeded.
+- Required status checks: on `dev` `static`, `coverage` and `codeql`; on `testing` `postgres` and `e2e`; on `main` `semgrep`, `trivy`, `qodana` and `leaks` (this allocation takes effect when the maintainer runs the commands below). Strict on `dev`: a pull request merges only when its branch is up to date with `dev`. After a merge nothing runs `static` or `coverage` again, and a squash or rebase merge gives `dev` a new commit id: its tree is the one the checks judged only because the branch was up to date. Not strict on `testing` and `main`, which take fast-forwards. These are the exact job names the workflows must use; renaming a job breaks the rule. All fail closed: `qodana` is red when `QODANA_TOKEN` is missing (never skipped, because a skipped required job counts as passing), and `coverage`, `codeql` and `postgres` close a matrix and are red unless every leg succeeded.
 - Linear history, force-pushes and deletion blocked; conversation resolution required where pull requests merge.
 - No required reviews (single maintainer; a self-approval is impossible).
 - Consequence: there are no direct pushes to `dev`. Every change, including docs, goes through a pull request whose three required checks pass; `testing` and `main` only receive a fast-forward of a commit that is green on the stage before (Branches). The required jobs are real ones, never placeholders that always pass. `coverage` merges the reports of the `coverage shard (i/4)` jobs and `postgres` reads the `postgres shard (i/4)` jobs; both must keep running when a shard fails (`if: always()`), so that a failed shard fails the check instead of skipping it.
@@ -56,13 +57,13 @@ Repo: `Axiumine/cla-gate` (public, default branch `main`). Branch protection on 
 
 A pull request cannot change repository settings, so the maintainer runs these, with `gh` authenticated as an admin of `Axiumine/cla-gate`.
 
-**Order for the split of the CI by stage.** (1) Run step 1 for `dev` before the pull request that splits the workflows is merged: it runs no `qodana`, so it would wait for that check forever. (2) After the merge, bring every other open pull request up to date: a head that predates the split reports the old job names. (3) When the push run of `integration.yml` on `dev` is green, run step 1 for `testing`; it must be in place before a commit is promoted. (4) Before the first fast-forward of `main`, when the push run of `candidate.yml` on `testing` is green, run step 1 for `main`: it adds the candidate checks and drops the pull request ones (a squashed commit of `dev` never gets `static` or `coverage`). Requiring a check that has never reported blocks every push.
+**Order for the split of the CI by stage.** (1) Run step 1 for `dev` before the pull request that splits the workflows is merged: it runs no `qodana`, so it would wait for that check forever. The same command turns `strict` on, so that pull request has to be up to date with `dev`. (2) After the merge, bring every other open pull request up to date: a head that predates the split reports the old job names. (3) When the push run of `integration.yml` on `dev` is green, run step 1 for `testing`; it must be in place before a commit is promoted. (4) Before the first fast-forward of `main`, when the push run of `candidate.yml` on `testing` is green, run step 1 for `main`: it adds the candidate checks and drops the pull request ones (a squashed commit of `dev` never gets `static` or `coverage`). Requiring a check that has never reported blocks every push.
 
 1. Required status checks (`enforce_admins` is on, so even an admin cannot bypass a red check). Each command is followed by its read-back:
 
    ```sh
    gh api -X PATCH repos/Axiumine/cla-gate/branches/dev/protection/required_status_checks --input - <<'JSON'
-   {"strict": false, "contexts": ["static", "coverage", "codeql"]}
+   {"strict": true, "contexts": ["static", "coverage", "codeql"]}
    JSON
    gh api repos/Axiumine/cla-gate/branches/dev/protection/required_status_checks --jq '.contexts'
    ```

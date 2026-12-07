@@ -7,9 +7,12 @@ import type { Io } from '../../ci/lib/io.ts';
 import { runChild } from './child-runner.ts';
 
 // The pre-push hook (lefthook.yml, docs/toolchain.md). A promotion, a fast-forward of `testing` or `main` to a commit that
-// `dev` already has, uploads no new code: that commit passed the gate when it was pushed for its pull request, and CI checked
-// it again. Only that exact case skips the gate. Everything else runs it: another branch or a tag, a commit that origin/dev
-// does not contain, a deletion, a push that mixes the two kinds, a line that cannot be read, or no line at all.
+// `dev` already has, uploads no new code, so the gate has nothing to judge that the way into dev did not. This is not because
+// the commit ran it: a squash or rebase merge gives dev a new commit id, which never ran the local gate, `static` or
+// `coverage`. Its tree is the tree of the pull request head that passed `static` and `coverage` only because dev is strict:
+// the branch is up to date with dev before it merges (CONTRIBUTING.md, "Repository protection"). Only that exact case skips
+// the gate. Everything else runs it: another branch or a tag, a commit that origin/dev does not contain, a deletion, a push
+// that mixes the two kinds, a line that cannot be read, or no line at all.
 
 /** The only remote refs a promotion moves. */
 const PROMOTION_REFS: ReadonlySet<string> = new Set(['refs/heads/testing', 'refs/heads/main']);
