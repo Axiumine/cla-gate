@@ -330,6 +330,7 @@ Items marked (planned) do not exist yet.
 ├── scripts/qodana-gate/         tests of qodana.yaml, the token gate of the `qodana` job (it fails closed) and the exclude-comment rule
 ├── scripts/codeql-gate/         tests of .github/workflows/codeql.yml: triggers, matrix, permissions, pinned actions and the `codeql` aggregator job
 ├── scripts/scorecard/           tests of .github/workflows/scorecard.yml: the restrictions of the Scorecard API, permissions, pinned actions
+├── scripts/node-gyp-patch/      tests of the Yarn patch of node-gyp: the header install against a loopback server, and no unpatched node-gyp in yarn.lock
 ├── scripts/ci-contract.test.ts  the CI contract test; scripts/ci-contract/ holds its parts (uses, workflow, required,
 │                                package-scripts, dependabot, test-support)
 ├── src/server/docs/             tests that keep docs/privacy.md true (privacy-inventory, privacy-retention, privacy-sections; privacy-doc/ is test only)
