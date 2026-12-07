@@ -10,7 +10,14 @@ const OLD = ciDatabaseName(NOW - (STALE_AFTER_SECONDS + 60) * 1000, '0123456789a
 const OLD_WORKER = `${OLD}_w2`;
 const FRESH = ciDatabaseName(NOW - 60_000, 'abcdefabcdef');
 const DEVELOPERS = 'cla_test_0123456789ab';
-const FACTS = { number: 180_001, version: '18.1', rolsuper: false, rolcreaterole: false, runtime_login: false };
+const FACTS = {
+  number: 180_001,
+  version: '18.1',
+  rolsuper: false,
+  rolcreaterole: false,
+  runtime_login: false,
+  runtime_inherited: false,
+};
 // A made-up value for a server that does not exist, spelled in pieces so no scanner takes it for a credential.
 const SECRET = ['p%40ss', 'word'].join('');
 const URL_ = `postgres://cla_ci:${SECRET}@db.invalid:5432/postgres`;
@@ -109,6 +116,7 @@ test.each([
   ['a role with CREATEROLE', { rolcreaterole: true }, 'may change roles'],
   ['a runtime role that can log in', { runtime_login: true }, 'the role cla_app can log in on this server'],
   ['a server without the runtime role', { runtime_login: null }, 'the server has no role cla_app'],
+  ['a CI role that inherits the runtime role', { runtime_inherited: true }, 'the CI role inherits cla_app'],
 ])('%s is refused before anything is dropped, and the connection is closed', async (_what, facts, message) => {
   const admin = server([OLD], { ...FACTS, ...facts });
   await expect(prepareLan(ACTIONS, collectIo().io, lanDeps(admin).deps)).rejects.toThrow(message);
