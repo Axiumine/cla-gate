@@ -166,7 +166,8 @@ test.each([[[]], [['restart']], [['start', 'extra']], [['stop', '--force']], [['
 const LAN_ENV = { CI_DATABASE_URL: 'postgres://cla_ci:pw@db.invalid/postgres' };
 
 test('lan prepares the server that CI_DATABASE_URL names, with no docker', async () => {
-  const facts = { number: 180_000, version: '18.0', rolsuper: false, rolcreaterole: false, runtime_login: false };
+  const runtime = { runtime_login: false, runtime_inherited: false };
+  const facts = { number: 180_000, version: '18.0', rolsuper: false, rolcreaterole: false, ...runtime };
   const admin = fakeServer([], (statement) => {
     if (statement.includes('server_version_num')) {
       return [facts];

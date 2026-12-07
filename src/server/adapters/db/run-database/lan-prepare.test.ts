@@ -56,6 +56,24 @@ test.each([
   expect(out).toEqual([]);
 });
 
+// A plain grant inherits: CI would then hold what any database of the server grants to the runtime role.
+test.each([
+  ['directly', ['grant cla_app to cla_ci']],
+  [
+    'through another role',
+    ['create role devs nologin', 'grant cla_app to devs with inherit true, set false', 'grant devs to cla_ci'],
+  ],
+])('a CI role that inherits the runtime role %s is refused', async (_what, grants) => {
+  const { done, out } = prepare(await serverWith(['create role cla_app nologin', ...grants]));
+  await expect(done).rejects.toThrow('the CI role inherits cla_app');
+  expect(out).toEqual([]);
+});
+
+test('a CI role that may switch into the runtime role without inheriting it is accepted', async () => {
+  const grant = 'grant cla_app to cla_ci with inherit false, set true';
+  await expect(prepare(await serverWith(['create role cla_app nologin', grant])).done).resolves.toBeUndefined();
+});
+
 test('a CI role that may create roles is refused, whatever the runtime role is', async () => {
   const db = await serverWith(['create role cla_app nologin', 'alter role cla_ci createrole']);
   await expect(prepare(db).done).rejects.toThrow('may change roles');

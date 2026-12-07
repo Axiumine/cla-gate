@@ -34,6 +34,8 @@ const FORWARDED = [
   'CLA_OWNER_PASSWORD',
   'CLA_APP_PASSWORD',
   'CLA_TEST_PASSWORD',
+  'CLA_APP_LOGIN_ROLE',
+  'CLA_APP_LOGIN_PASSWORD',
   'NODE_ENV',
   'PGUSER',
 ];
@@ -434,6 +436,33 @@ realPostgresRolesOnly('a pgboss schema that another role owns is refused with ex
   expect(run.stderr).toContain(
     'provision-database: conflict: refusing to change the owner of the existing schema pgboss',
   );
+});
+
+// Every refusal comes before the first change, the ones about CLA_APP_LOGIN_ROLE and the look inside the database too.
+realPostgresRolesOnly('a refused run changes nothing', async () => {
+  const c = await cluster();
+  const { dev, db } = c.names;
+  const ci = `prov_ci_${db}`;
+  expect(c.run(firstRun).status).toBe(0);
+  await c.admin.query(`create role ${dev} login; create role ${ci} login`);
+  onTestFinished(async () => {
+    await c.query(`drop role if exists ${ci}`);
+  });
+  const option = { CLA_APP_LOGIN_ROLE: dev, CLA_APP_LOGIN_PASSWORD: APP_PASSWORD };
+  const cases: [string, Record<string, string>, number, string][] = [
+    ['select 1', { CLA_APP_LOGIN_ROLE: dev }, 2, 'takes that login away'],
+    [`grant ${dev} to ${ci}`, option, 3, `another role is a member of ${dev}`],
+    [`revoke ${dev} from ${ci}; grant cla_app to ${ci}`, option, 3, `${ci} inherits cla_app`],
+    [`revoke cla_app from ${ci}; grant create on schema public to ${dev}`, option, 3, `${dev} holds grants`],
+    [`revoke create on schema public from ${dev}; alter schema pgboss owner to current_user`, {}, 3, 'schema pgboss'],
+  ];
+  for (const [change, inputs, status, message] of cases) {
+    await c.query(change, db);
+    const before = await snapshot(c);
+    const run = c.run(inputs);
+    expect([message, run.status, run.stderr.includes(message)]).toEqual([message, status, true]);
+    expect(await snapshot(c)).toEqual(before);
+  }
 });
 
 realPostgresRolesOnly('hostile names are refused with exit 2 before anything is created', async () => {

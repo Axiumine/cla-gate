@@ -105,9 +105,26 @@ test('the commands make a test role on postgres.gio.lan and test there, without 
   expect(everyCommand).toContain('@postgres.gio.lan/postgres" yarn test');
   expect(everyCommand).not.toMatch(/provision-database|createrole|cla_app (?:login|password)/);
   expect(prose).toContain('**`cla_app` must stay `NOLOGIN` there:**');
-  expect(prose).toContain('`scripts/provision-database.sh` is never run against it');
-  expect(source('scripts/provision-database.sql')).toContain('rolcanlogin');
+  expect(prose).toContain('without that variable `scripts/provision-database.sh` stops there with a conflict');
+  expect(prose).toContain('The development application database `cla` there is provisioned with `CLA_APP_LOGIN_ROLE`');
+  expect(source('scripts/provision-database.sql')).toContain('another login role uses it: set CLA_APP_LOGIN_ROLE');
   expect(exists(path.join(ROOT, 'scripts/provision-database.sh'))).toBe(true);
+});
+
+// The development application on the shared server: a login of its own, so that cla_app never gets one there.
+test('the development page provisions that server with a login of its own, and the URL it gives is that login', () => {
+  const development = source('docs/development.md');
+  const run = codeBlocks(development, 'sh').map((block) => block.text);
+  expect(run.filter((text) => text.includes('provision-database'))).toEqual([
+    'CLA_APP_LOGIN_ROLE=cla_dev_app PGHOST=postgres.gio.lan PGUSER=postgres sh scripts/provision-database.sh',
+  ]);
+  const urls = run.join('\n');
+  expect(urls).toContain('DATABASE_URL=postgres://cla_dev_app:<password>@postgres.gio.lan/cla');
+  expect(urls).toContain('MIGRATION_DATABASE_URL=postgres://cla_owner:<password>@postgres.gio.lan/cla');
+  expect(urls).not.toContain('postgres://cla_app:');
+  expect(development).toContain('**Always set `CLA_APP_LOGIN_ROLE` for that server.**');
+  expect(development).not.toContain('Open point');
+  expect(source('scripts/provision-database.sh')).toContain('resolve CLA_APP_LOGIN_ROLE');
 });
 
 test('the gates and the skip reasons are the ones the tests use', () => {
@@ -151,7 +168,6 @@ test('CLAUDE.md, the README and the development page all say never Docker and na
   expect(development).toContain('**NEVER USE DOCKER FOR DEVELOPMENT.**');
   const setup = sectionsOf(development, 2).find((section) => section.heading === 'Setup and run');
   expect(setup).toBeDefined();
-  expect(development).toContain('Never run `scripts/provision-database.sh` against it');
   const run = codeBlocks(development, 'sh').map((block) => block.text);
   expect(run.filter((text) => /docker|\bdb:(?:up|url|down)\b|ci:postgres/.test(text))).toEqual([]);
 });
