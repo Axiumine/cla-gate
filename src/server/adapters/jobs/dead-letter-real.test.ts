@@ -18,12 +18,7 @@ import { createWebhookDeliveries, type WebhookDeliveries } from '../../services/
 import { captureLogs, type LogCapture } from '../../test-support.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import {
-  migratedRuntimeDatabase,
-  realPostgresRolesOnly,
-  requireTestDatabaseUrl,
-  seedTenant,
-} from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl, seedTenant } from '../db/test-support.ts';
 import { createLogger } from '../http/logger.ts';
 import { runtimeBossOptions } from './boss.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
@@ -173,7 +168,7 @@ function syncRegistry(handler: JobHandler<'sync-installation'>): HandlerRegistry
 
 const deadLines = (w: World, msg: string) => w.logs.lines().filter((line) => line['msg'] === msg);
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'every queue is created with five retries 30 s apart and doubling, a 300 s expiry, the retention windows and job-dead-letter',
   async () => {
     const w = await world();
@@ -205,7 +200,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a queue an older build created with other bounds is brought in line by the next migrate step, and a run after that changes nothing',
   async () => {
     const w = await world();
@@ -227,7 +222,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'finished jobs do not pile up: the maintenance of pg-boss, run as the runtime role, deletes a finished job after seven days and one that never ran after fourteen',
   async () => {
     const w = await world();
@@ -268,7 +263,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly('a job sent to a queue takes its bounds, and its first retry is 30 to 60 s away', async () => {
+realPostgresOnly('a job sent to a queue takes its bounds, and its first retry is 30 to 60 s away', async () => {
   const w = await world();
   const attempts: number[] = [];
   await startWorkers(
@@ -308,7 +303,7 @@ realPostgresRolesOnly('a job sent to a queue takes its bounds, and its first ret
   expect(attempts).toEqual([0]);
 });
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a handler that always throws runs exactly six times, then one job reaches job-dead-letter and its handler runs once',
   async () => {
     const w = await world();
@@ -370,7 +365,7 @@ function dyingEvaluation(w: World) {
   return { registry, fake, reporter, ports: { db: w.db, evaluation: () => ({ github: fake, reporter }) } };
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a dead evaluate-pr ends the Check Run as failure through the reporter, sets the row, and leaves its delivery open',
   async () => {
     const w = await world();
@@ -409,7 +404,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'GitHub being down inside the dead-letter handler retries it under the same bounds, ends with one dead_letter_unhandled line, and starts no loop',
   async () => {
     const w = await world();
@@ -439,7 +434,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'data that is no envelope is rejected without a retry: the original completes as rejected and a copy reaches job-dead-letter',
   async () => {
     const w = await world();
@@ -473,7 +468,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a dead-letter queue nobody works keeps the dead jobs, so nothing is lost while the handlers are off',
   async () => {
     const w = await world();

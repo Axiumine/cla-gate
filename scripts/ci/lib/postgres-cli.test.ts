@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, test } from 'vitest';
 import { NAME_PATTERN } from './container-owner.ts';
+import { sinkFor } from './env-sink.ts';
 import { containerName, runPostgresCli } from './postgres-cli.ts';
 import type { CliDeps } from './postgres-deps.ts';
-import { collectIo, fail, fakeDocker, ok } from './test-support.ts';
+import { collectIo, fail, fakeDocker, fakeServer, ok } from './test-support.ts';
 
 const PASSWORD = 'a'.repeat(48);
 /** What `docker container inspect` prints for a container that carries our label. */
@@ -23,6 +24,7 @@ function cliDeps(docker = fakeDocker([['inspect', [ok('running healthy')]]])) {
     appendFile: (file, text) => {
       appended.push([file, text]);
     },
+    connect: () => Promise.reject(new Error('getaddrinfo ENOTFOUND db.invalid')),
   };
   return { deps, appended, docker };
 }
@@ -150,12 +152,45 @@ test('stop refuses a hostile name from the environment and reports a docker fail
   expect(second.err).toEqual(['ci-postgres stop: docker rm failed: daemon down']);
 });
 
-test.each([[[]], [['restart']], [['start', 'extra']], [['stop', '--force']]])('usage error for %j', async (argv) => {
+test.each([[[]], [['restart']], [['start', 'extra']], [['stop', '--force']], [['lan', 'x']], [['constructor']]])(
+  'usage error for %j',
+  async (argv) => {
+    const { deps, docker } = cliDeps();
+    const { io, err } = collectIo();
+    expect(await runPostgresCli(argv, {}, io, deps)).toBe(2);
+    expect(err).toEqual(['usage: ci-postgres <start|stop|lan>']);
+    expect(docker.calls).toEqual([]);
+  },
+);
+
+const LAN_ENV = { CI_DATABASE_URL: 'postgres://cla_ci:pw@db.invalid/postgres' };
+
+test('lan prepares the server that CI_DATABASE_URL names, with no docker', async () => {
+  const facts = { number: 180_000, version: '18.0', rolsuper: false, rolcreaterole: false, runtime_login: false };
+  const admin = fakeServer([], (statement) => {
+    if (statement.includes('server_version_num')) {
+      return [facts];
+    }
+    return statement.includes('epoch from now()') ? [{ seconds: 1_800_000_000 }] : [];
+  });
   const { deps, docker } = cliDeps();
-  const { io, err } = collectIo();
-  expect(await runPostgresCli(argv, {}, io, deps)).toBe(2);
-  expect(err).toEqual(['usage: ci-postgres <start|stop>']);
+  const { io, out } = collectIo();
+  expect(await runPostgresCli(['lan'], LAN_ENV, io, { ...deps, connect: () => Promise.resolve(admin) })).toBe(0);
+  expect(out).toEqual(['the LAN server answers: PostgreSQL 18.0', 'sweep: 0 leftover database(s) dropped']);
   expect(docker.calls).toEqual([]);
+});
+
+test('a server lan cannot reach makes it exit 1 with the reason', async () => {
+  const { io, err } = collectIo();
+  expect(await runPostgresCli(['lan'], LAN_ENV, io, cliDeps().deps)).toBe(1);
+  expect(err).toEqual(['ci-postgres lan: getaddrinfo ENOTFOUND db.invalid']);
+});
+
+// A mask is a workflow command, whose data has its own escapes: the runner must read back exactly the value.
+test('a masked value is escaped the way the runner reads a command', () => {
+  const { io, out } = collectIo();
+  sinkFor({ GITHUB_ENV: '/runner/env-file' }, io, () => undefined).secret('a%0Ab\r\nc');
+  expect(out).toEqual(['::add-mask::a%250Ab%0D%0Ac']);
 });
 
 test('two helpers at once get distinct ports and distinct container names', async () => {

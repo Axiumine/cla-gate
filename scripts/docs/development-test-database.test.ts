@@ -4,12 +4,14 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
+import { isPerWorker, PER_WORKER, runDatabaseName } from '../../src/server/adapters/db/run-database/test-support.ts';
 import {
   ALLOW_APP_DATABASE,
   appDatabaseRefusal,
 } from '../../src/server/adapters/db/test-database-guard/test-support.ts';
+import { CI_DATABASES, STALE_AFTER_SECONDS } from '../ci/lib/ci-database.ts';
 import { exists, findOnPath, readText } from '../ci/lib/test-support.ts';
-import { codeBlocks, headingsOf, linksOf, placeholder, proseOf, ROOT, sectionsOf } from './test-support.ts';
+import { codeBlocks, headingsOf, linksOf, proseOf, ROOT, sectionsOf } from './test-support.ts';
 
 // docs/development/test-database.md against the code (E19-S10): the guard, the variables, the test role, the skip reasons and
 // the commands it tells a developer to run are the ones the repository has. The links and tables of the page are checked with
@@ -42,7 +44,15 @@ test('the sections are the ones the story asks for, in order', () => {
 test('the throw-away database and the guard it describes are the ones the global setup makes and enforces', () => {
   const setup = source('src/server/adapters/db/global-setup.ts');
   expect(prose).toContain('`cla_test_<random>` (twelve hex characters)');
-  expect(setup).toContain(`\`cla_test_${placeholder("randomBytes(6).toString('hex')")}\``);
+  expect(setup).toContain("const randomHex = (): string => randomBytes(6).toString('hex');");
+  expect(setup).toContain('createRunDatabase(admin, env, hex, pause)');
+  expect(runDatabaseName({}, 0, '0123456789ab')).toBe('cla_test_0123456789ab');
+  expect(isPerWorker({ [PER_WORKER]: '1' })).toBe(true);
+  for (const name of [`\`${PER_WORKER}=1\``, `\`${CI_DATABASES}=1\``, '`cla_ci_<unix time>_<random>`']) {
+    expect(prose).toContain(name);
+  }
+  expect(prose).toContain(`two hours after it was made`);
+  expect(STALE_AFTER_SECONDS).toBe(2 * 60 * 60);
   expect(prose).toContain(`\`${ALLOW_APP_DATABASE}=1\``);
   expect(prose).toContain('only the value `1` counts');
   const quoted = /begins `([^`]+)`/.exec(prose)?.[1] ?? '';
@@ -76,7 +86,7 @@ test('the test role is the one the provisioning script creates, and the inputs i
   expect(sql).toContain("format('revoke %I from %I granted by %I'");
   expect(prose).toContain('belongs to neither application role');
   expect(prose).toContain('has no `CONNECT` on the application database `cla`');
-  expect(prose).toContain('the URL names the maintenance database `postgres`');
+  expect(prose).toContain('The URL names the maintenance database `postgres`');
   expect(everyCommand).toContain('/postgres" yarn test');
 });
 
@@ -88,10 +98,15 @@ test('the grant that the test role needs is the same statement in the SQL block 
   expect(prose).toContain('permission denied to set role "cla_app"');
 });
 
-test('the commands provision and test on postgres.gio.lan with the script of the repository', () => {
-  expect(everyCommand).toContain('PGHOST=postgres.gio.lan PGUSER=postgres');
-  expect(everyCommand).toContain('sh scripts/provision-database.sh');
+// CI shares that server and needs cla_app to have no login there (docs/ci-runners.md); the provisioning script gives it one.
+test('the commands make a test role on postgres.gio.lan and test there, without the provisioning script', () => {
+  expect(everyCommand).toContain("create role cla_test login createdb password '%s';");
+  expect(everyCommand).toContain('| psql -h postgres.gio.lan -U postgres\n');
   expect(everyCommand).toContain('@postgres.gio.lan/postgres" yarn test');
+  expect(everyCommand).not.toMatch(/provision-database|createrole|cla_app (?:login|password)/);
+  expect(prose).toContain('**`cla_app` must stay `NOLOGIN` there:**');
+  expect(prose).toContain('`scripts/provision-database.sh` is never run against it');
+  expect(source('scripts/provision-database.sql')).toContain('rolcanlogin');
   expect(exists(path.join(ROOT, 'scripts/provision-database.sh'))).toBe(true);
 });
 
@@ -136,6 +151,7 @@ test('CLAUDE.md, the README and the development page all say never Docker and na
   expect(development).toContain('**NEVER USE DOCKER FOR DEVELOPMENT.**');
   const setup = sectionsOf(development, 2).find((section) => section.heading === 'Setup and run');
   expect(setup).toBeDefined();
+  expect(development).toContain('Never run `scripts/provision-database.sh` against it');
   const run = codeBlocks(development, 'sh').map((block) => block.text);
   expect(run.filter((text) => /docker|\bdb:(?:up|url|down)\b|ci:postgres/.test(text))).toEqual([]);
 });

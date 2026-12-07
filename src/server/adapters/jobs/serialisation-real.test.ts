@@ -9,7 +9,7 @@ import { parseGithubId } from '../../../shared/github-id.ts';
 import type { Job } from '../../domain/jobs.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import { migratedRuntimeDatabase, realPostgresRolesOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
 import { ownerBossOptions, runtimeBossOptions } from './boss.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
@@ -157,7 +157,7 @@ test('the recorder sees two jobs of one key at once and two keys at once, and no
   expect(following.started).toEqual(['9001:7', '9001:8', '9001:7']);
 });
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the migrate step creates evaluate-pr as a singleton queue that takes a job back after 300 seconds, evaluate-merge-group (E22-S01) and the two finalise queues as singleton ones (E07-S09), sweep as an exclusive one (E07-S08), retention-sweep as an exclusive one (E22-S04), and the others as standard',
   async () => {
     const { owner } = await world();
@@ -185,7 +185,7 @@ realPostgresRolesOnly(
 /** A window long enough that two sends a moment apart never meet a window boundary. */
 const A_DAY = 86_400;
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a dedupe window on evaluate-pr is shared by the sends for one pull request, whatever their dedupe key, and not by other pull requests',
   async () => {
     const { owner, send, db } = await world();
@@ -212,7 +212,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a repeated idempotency key leaves one evaluate-pr job whatever the key of its pull request',
   async () => {
     const { owner, send } = await world();
@@ -222,22 +222,19 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
-  'P1: 50 sends for one pull request never run two evaluations at once, and each one runs',
-  async () => {
-    const { owner, boss, send } = await world();
-    const seen = recorder(40);
-    await boss.work<Job>('evaluate-pr', { localConcurrency: 5, pollingIntervalSeconds: POLL_SECONDS }, seen.handler);
-    for (let i = 0; i < 50; i++) {
-      expect(await send(evaluation(9001, 7, i), `p1-${i}`)).toBe('queued');
-    }
-    await drained(owner);
-    expect(seen.peakPerKey()).toBe(1);
-    expect(seen.started).toEqual(Array.from({ length: 50 }, () => '9001:7'));
-  },
-);
+realPostgresOnly('P1: 50 sends for one pull request never run two evaluations at once, and each one runs', async () => {
+  const { owner, boss, send } = await world();
+  const seen = recorder(40);
+  await boss.work<Job>('evaluate-pr', { localConcurrency: 5, pollingIntervalSeconds: POLL_SECONDS }, seen.handler);
+  for (let i = 0; i < 50; i++) {
+    expect(await send(evaluation(9001, 7, i), `p1-${i}`)).toBe('queued');
+  }
+  await drained(owner);
+  expect(seen.peakPerKey()).toBe(1);
+  expect(seen.started).toEqual(Array.from({ length: 50 }, () => '9001:7'));
+});
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'P3: ten pull requests with five sends each run in parallel at concurrency 5, and one at a time each',
   async () => {
     const { owner, boss, send } = await world();
@@ -257,7 +254,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'two repositories with the same pull request number are two keys, and so are two pull requests of one repository',
   async () => {
     const { boss, send } = await world();
@@ -290,7 +287,7 @@ async function superviseAfter(owner: Kysely<Database>, boss: PgBoss, ranSeconds:
   await boss.supervise('evaluate-pr');
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'P4: a worker that dies mid-run blocks its key only until the job expires, and then the next send runs',
   async () => {
     const { owner, boss, send } = await world(1);
@@ -365,7 +362,7 @@ async function activeJobs(owner: Kysely<Database>, queue: string): Promise<numbe
   return rows[0]?.n ?? 0;
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the short policy drops a second send only while the first still waits, and lets two jobs of one key run at once',
   async () => {
     const { name, boss, owner } = await probeQueue('short');
@@ -378,7 +375,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the exclusive policy drops a send while one is waiting and while one is running, so a send that arrives mid-run is lost',
   async () => {
     const { name, boss, owner } = await probeQueue('exclusive');
@@ -391,7 +388,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'an evaluate-pr queue of another policy is refused by the migrate step and by the start-up check, and nothing is changed',
   async () => {
     const { boss, owner } = await ownerBoss();

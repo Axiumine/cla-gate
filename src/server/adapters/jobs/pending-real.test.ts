@@ -19,12 +19,7 @@ import { HandlerRegistry } from '../../services/job-registry.ts';
 import { systemClock } from '../../services/ports/clock.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import {
-  migratedRuntimeDatabase,
-  realPostgresRolesOnly,
-  requireTestDatabaseUrl,
-  seedTenant,
-} from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl, seedTenant } from '../db/test-support.ts';
 import { jobIdFor } from './job-id.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
@@ -178,7 +173,7 @@ const closed = (owner: Kysely<Database>, key: string) =>
     { timeout: 60_000, interval: 250 },
   );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'closing a pull request cancels the jobs that wait for it, as the runtime role, and leaves the job that runs, the other pull request and the other installation',
   async () => {
     const world = await scene();
@@ -216,7 +211,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a second close of the same pull request is harmless, and what ran is not cancelled when it finishes',
   async () => {
     const world = await scene();
@@ -245,7 +240,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly('a job that waits for its retry is cancelled as well', async () => {
+realPostgresOnly('a job that waits for its retry is cancelled as well', async () => {
   const world = await scene();
   const queue = await workers(world, { failing: true });
   await queue.send('running', RUNNING);

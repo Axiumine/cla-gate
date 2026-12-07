@@ -7,20 +7,20 @@
 # requires: a fast-forward of `testing` to a commit of dev needs both green on that commit.
 #
 # A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
-# right after the checkout unless the ref is refs/heads/dev (the step `Require the stage branch`; `postgres` fails with its
-# shards): a commit that never reached dev does not collect these checks by mistake.
+# right after the checkout unless the ref is refs/heads/dev (the step `Require the stage branch`): a commit that never
+# reached dev does not collect these checks by mistake.
 #
-# Runners: the jobs that run code of the repository run on the shared self-hosted runner, the literal list
-# [self-hosted, Linux, X64, cla-ci]; the closing job `postgres` only reads a result and runs on ubuntu-24.04.
+# Runners: every job runs on the shared self-hosted runner, the literal list [self-hosted, Linux, X64, cla-ci].
 # docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
 #
-# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
-# clean checkout, no sudo, tool state kept in the runner's temp directory, a unique container name per run, cleanup in
-# an `if: always()` step, and no git hooks (the root postinstall skips `lefthook install` when CI is set: a hook in a
-# persistent workspace would fail the next run's checkout once node_modules is gone).
+# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets but the CI database URL of the job
+# `postgres` (environment ci-postgres, in the env of two steps only), persist-credentials: false, a clean checkout, no
+# sudo, tool state kept in the runner's temp directory, a unique container name per run, cleanup in an `if: always()` step,
+# and no git hooks (the root postinstall skips `lefthook install` when CI is set: a hook in a persistent workspace would
+# fail the next run's checkout once node_modules is gone).
 #
 # Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
-# No secrets, no pull_request_target, and no untrusted input is interpolated into a `run:` block.
+# No other secret, no pull_request_target, and no untrusted input is interpolated into a `run:` block.
 name: Integration
 
 on:
@@ -44,35 +44,28 @@ env:
   YARN_ENABLE_TELEMETRY: "0"
 
 jobs:
-  # The unit tests again, against a real PostgreSQL 18 server instead of PGlite, so a difference between the two shows up
-  # here. The required check of `testing` is `postgres`, the job after this one. No `services:` block:
-  # that would publish the database on a fixed port (5432) of the shared host. scripts/ci/postgres.ts starts the pinned
-  # image on a random free port above 32768, bound to 127.0.0.1 only, with a per-run random password (masked) and a
-  # per-run container name, and exports DATABASE_URL for the next step. The Vitest globalSetup then creates a throw-away
-  # `cla_test_<hex>` database (the postgres user may), runs the tests in it (one file at a time, one connection
-  # per file) and drops it afterwards. The last step removes the container even when the job failed or was cancelled.
-  # Coverage is measured by the `coverage` job, not here.
-  # E20-S03: the suite runs with REQUIRE_REAL_POSTGRES=1, so a test that needs a real server (realPostgresOnly in
-  # src/server/adapters/db/test-support.ts) fails here instead of being skipped when the database is missing, and with
-  # CLA_ROLE_TESTS=1, which lets the tests that create or alter cluster-wide roles run: the server is this job's own
-  # disposable container, so no other database is touched. The server version goes to the job summary before the tests.
-  # Four shards (`vitest run --shard=i/4`, a stable quarter of the test files each), `fail-fast: false`, each with a
-  # PostgreSQL container of its own: the whole suite (one file at a time on a real server) took 20 minutes on
-  # `srv1-gio-home-github-ci` for 17 000 tests (2026-11-04) and was cancelled at 60 on `app1-gio-home-github-ci`, about four
-  # times slower, with 26 000 tests (2026-11-06, pull request 41), so a quarter of it is meant to stay near 35 minutes there. The timeout stays 60, the most
-  # the runner guard allows besides `mutation`. Two shards on one host at once do not collide: the container name is
-  # `cla-pg-<run id>-<attempt>-<8 random hex digits>` (a taken name makes `start` fail and never touches the other
-  # container), the port is a random free one that is probed and retried, and the database lives inside the container. The
-  # name of a leg is `postgres shard (i/4)`; none of them is a required check.
-  postgres-shard:
-    name: postgres shard (${{ matrix.index }}/4)
+  # The tests that PGlite cannot run (lock waits, races between connections, pg-boss, a backend that dies, the roles) against
+  # real PostgreSQL 18 servers. The required check of `testing`, one job under the exact name `postgres`, with no `needs` and
+  # no `if`. The ordinary database tests are not here: `coverage` runs them on PGlite on the pull request, and
+  # `postgres-parity` (candidate.yml) runs them on a real server once per candidate. scripts/ci/lib/real-postgres-files.ts
+  # picks the files by what they use, so no list is written by hand.
+  #   1. On the shared LAN server (postgres.gio.lan), as the role `cla_ci` (login, CREATEDB, no superuser, no CREATEROLE):
+  #      every such file that touches no role. The URL is the secret CI_DATABASE_URL of the environment `ci-postgres`, which
+  #      only the branches dev and testing may use; it is in the env of two steps and never in GITHUB_ENV. `yarn ci:postgres
+  #      lan` masks the password, refuses a server that is not 18 or a role that may change roles, and drops the CI databases
+  #      older than any job may run (never a developer's `cla_test_<hex>`).
+  #   2. In a container of this job (scripts/ci/postgres.ts: the pinned image, a random free loopback port above 32768, a
+  #      per-run random password and name; no `services:` block, which would publish port 5432 on the shared host): the files
+  #      with tests that create or alter cluster-wide roles, with CLA_ROLE_TESTS=1. `yarn ci:postgres-tests roles` refuses any
+  #      other server. The last step removes the container even when the job failed or was cancelled.
+  # Both runs set REQUIRE_REAL_POSTGRES=1 (scripts/ci/lib/postgres-tests-cli.ts), so a real-server test fails, not skips,
+  # without a server. Coverage is measured by the `coverage` job, not here.
+  postgres:
+    name: postgres
     runs-on: [self-hosted, Linux, X64, cla-ci]
-    timeout-minutes: 60
-    strategy:
-      # One failed shard says nothing about the others.
-      fail-fast: false
-      matrix:
-        index: [1, 2, 3, 4]
+    # Meant to take about 5 minutes; the first runs are unmeasured. Less than the age at which the sweep drops a database.
+    timeout-minutes: 30
+    environment: ci-postgres
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs. Also the first look at a
       # runner's capabilities (docs/ci-runners.md, Known unknowns): the log shows who runs here and how much room is left.
@@ -148,6 +141,14 @@ jobs:
           restore-keys: yarn-${{ runner.os }}-
       - name: Install dependencies
         run: yarn install --immutable
+      - name: Prepare the LAN PostgreSQL server (mask, version, leftovers)
+        run: yarn ci:postgres lan
+        env:
+          CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+      - name: Real-Postgres tests on the LAN server
+        run: yarn ci:postgres-tests lan
+        env:
+          DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
       - name: Start PostgreSQL 18 (random free loopback port)
         run: yarn ci:postgres start
       # The container name comes from the start step, never from the event. psql runs inside that container, over the
@@ -165,41 +166,14 @@ jobs:
             echo "$version"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Tests against PostgreSQL 18 (this shard)
-        run: yarn test --shard="$SHARD/4"
-        env:
-          REQUIRE_REAL_POSTGRES: "1"
-          CLA_ROLE_TESTS: "1"
-          SHARD: ${{ matrix.index }}
+      # DATABASE_URL and CLA_PG_CONTAINER are the ones the start step exported.
+      - name: Role tests against the container
+        run: yarn ci:postgres-tests roles
       # CLA_PG_CONTAINER is exported by the start step before docker runs, so a failed start is cleaned up as well, and
       # a job that never got that far (a failed checkout) skips this step.
       - name: Remove the PostgreSQL container
         if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
         run: yarn ci:postgres stop
-
-  # The one stable name for the four legs above: the required check of `testing` (CONTRIBUTING.md, Branches). A matrix reports
-  # one check per leg, and a required name that no job reports blocks every promotion. It runs always() and reads the result of
-  # the matrix, because a job that needs another is skipped when that one fails or is cancelled, and a skipped required check
-  # counts as passing (scripts/ci-contract/). It checks out nothing and runs no code of the repository, so it needs no shared
-  # runner and does not queue for one.
-  postgres:
-    name: postgres
-    needs: postgres-shard
-    if: ${{ always() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Require every shard to have passed
-        shell: bash
-        env:
-          SHARDS_RESULT: ${{ needs.postgres-shard.result }}
-        run: |
-          set -eu
-          if [ "${SHARDS_RESULT:-}" != "success" ]; then
-            echo "::error title=PostgreSQL::the postgres shards ended as '${SHARDS_RESULT:-}', not 'success', so the check fails"
-            exit 1
-          fi
-          echo "every PostgreSQL shard passed"
 
   # Browser tests (E20-S06), `yarn e2e` against the built server on a migrated PostgreSQL 18. A required check of `testing`
   # (the maintainer's stage allocation, 2026-12-06). There is no job-level `container:`
@@ -211,8 +185,9 @@ jobs:
   # (yarn e2e:update runs the same image), and its Node is the repository's own. The container shares the host network, which
   # is how it reaches the database on the host's loopback and how the application under test listens on a random port above
   # 32768; it runs as the runner user, so nothing it writes in the workspace is out of the runner's reach. The application
-  # gets random throw-away secrets from playwright.config.ts: no repository secret exists and none is used. The application
-  # connects as the container's superuser, like the `postgres` job's tests do. The report and the traces are uploaded when a
+  # gets random throw-away secrets from playwright.config.ts: the job uses no repository or environment secret. Its database
+  # stays in a container until a `postgres` run on dev has shown that this runner reaches the LAN server. The application
+  # connects as the container's superuser, like the role tests of `postgres` do. The report and the traces are uploaded when a
   # step fails. The second Playwright step regenerates the baselines twice and fails when the two results differ, which is
   # the proof that a baseline is byte-stable, and then fails when git status of the baseline directory is not clean, which
   # is the proof that the files are the committed ones, written by this image (nothing is committed from the job).

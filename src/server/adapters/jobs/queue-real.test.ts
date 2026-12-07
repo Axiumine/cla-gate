@@ -14,7 +14,7 @@ import type { Database } from '../db/schema.ts';
 import {
   MIGRATIONS_DIRECTORY,
   migratedRuntimeDatabase,
-  realPostgresRolesOnly,
+  realPostgresOnly,
   requireTestDatabaseUrl,
 } from '../db/test-support.ts';
 import { runtimeBossOptions } from './boss.ts';
@@ -81,7 +81,7 @@ async function liveJobs(owner: Kysely<Database>): Promise<number> {
   return rows[0]?.n ?? 0;
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the migrate step installs the pgboss schema and every queue, and a second run changes nothing',
   async () => {
     const owner = await withoutPgboss();
@@ -95,7 +95,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly('yarn db:migrate runs the queue step after the SQL files and says what it created', async () => {
+realPostgresOnly('yarn db:migrate runs the queue step after the SQL files and says what it created', async () => {
   const owner = await withoutPgboss();
   await sql`drop schema public cascade`.execute(owner);
   await sql`create schema public`.execute(owner);
@@ -113,17 +113,14 @@ realPostgresRolesOnly('yarn db:migrate runs the queue step after the SQL files a
   expect(err).toEqual([]);
 });
 
-realPostgresRolesOnly(
-  'the runtime role owns nothing in the pgboss schema and has no right to its structure',
-  async () => {
-    await withPgboss();
-    const owned = await sql<{ n: number }>`
+realPostgresOnly('the runtime role owns nothing in the pgboss schema and has no right to its structure', async () => {
+  await withPgboss();
+  const owned = await sql<{ n: number }>`
     select count(*)::int as n from pg_class where relnamespace = 'pgboss'::regnamespace and pg_get_userbyid(relowner) = 'cla_app'`.execute(
-      runtimeDatabase(),
-    );
-    expect(owned.rows).toEqual([{ n: 0 }]);
-  },
-);
+    runtimeDatabase(),
+  );
+  expect(owned.rows).toEqual([{ n: 0 }]);
+});
 
 const STRUCTURE = [
   ['ALTER of the job table', sql`alter table pgboss.job add column extra integer`],
@@ -145,7 +142,7 @@ test('the refused operations are named once each, so each is registered as a tes
 });
 
 for (const [operation, statement] of STRUCTURE) {
-  realPostgresRolesOnly(`the runtime role cannot do an ${operation} (permission denied)`, async () => {
+  realPostgresOnly(`the runtime role cannot do an ${operation} (permission denied)`, async () => {
     const owner = await withPgboss();
     await expect(statement.execute(runtimeDatabase())).rejects.toMatchObject(DENIED);
     const intact = await sql<{ n: number }>`select count(*)::int as n from pgboss.queue`.execute(owner);
@@ -153,39 +150,33 @@ for (const [operation, statement] of STRUCTURE) {
   });
 }
 
-realPostgresRolesOnly(
-  'the runtime role cannot create a partitioned queue, the one kind of queue that is DDL',
-  async () => {
-    const owner = await withPgboss();
-    const errors: Error[] = [];
-    const boss = new PgBoss(runtimeBossOptions(runtimeUrl()));
-    boss.on('error', (error) => errors.push(error));
-    await boss.start();
-    onTestFinished(async () => {
-      await boss.stop();
-    });
-    await expect(boss.createQueue('partitioned', { partition: true })).rejects.toMatchObject(DENIED);
-    const left = await sql<{
-      n: number;
-    }>`select count(*)::int as n from pgboss.queue where name = 'partitioned'`.execute(owner);
-    expect(left.rows).toEqual([{ n: 0 }]);
-    expect(errors).toEqual([]);
-  },
-);
+realPostgresOnly('the runtime role cannot create a partitioned queue, the one kind of queue that is DDL', async () => {
+  const owner = await withPgboss();
+  const errors: Error[] = [];
+  const boss = new PgBoss(runtimeBossOptions(runtimeUrl()));
+  boss.on('error', (error) => errors.push(error));
+  await boss.start();
+  onTestFinished(async () => {
+    await boss.stop();
+  });
+  await expect(boss.createQueue('partitioned', { partition: true })).rejects.toMatchObject(DENIED);
+  const left = await sql<{
+    n: number;
+  }>`select count(*)::int as n from pgboss.queue where name = 'partitioned'`.execute(owner);
+  expect(left.rows).toEqual([{ n: 0 }]);
+  expect(errors).toEqual([]);
+});
 
-realPostgresRolesOnly(
-  'the runtime starts pg-boss without creating or migrating anything: no schema, no start',
-  async () => {
-    const owner = await withoutPgboss();
-    await expect(startJobQueue({ connectionString: runtimeUrl(), logger: SILENT })).rejects.toThrow(
-      /pg-boss is not installed/,
-    );
-    const schema = await sql<{ found: string | null }>`select to_regnamespace('pgboss')::text as found`.execute(owner);
-    expect(schema.rows).toEqual([{ found: null }]);
-  },
-);
+realPostgresOnly('the runtime starts pg-boss without creating or migrating anything: no schema, no start', async () => {
+  const owner = await withoutPgboss();
+  await expect(startJobQueue({ connectionString: runtimeUrl(), logger: SILENT })).rejects.toThrow(
+    /pg-boss is not installed/,
+  );
+  const schema = await sql<{ found: string | null }>`select to_regnamespace('pgboss')::text as found`.execute(owner);
+  expect(schema.rows).toEqual([{ found: null }]);
+});
 
-realPostgresRolesOnly('the runtime refuses to start when a queue is missing and names it', async () => {
+realPostgresOnly('the runtime refuses to start when a queue is missing and names it', async () => {
   const owner = await withPgboss();
   await sql`delete from pgboss.queue where name in ('sweep', 'close-pr')`.execute(owner);
   const error = await startJobQueue({ connectionString: runtimeUrl(), logger: SILENT }).catch(
@@ -195,7 +186,7 @@ realPostgresRolesOnly('the runtime refuses to start when a queue is missing and 
   expect(error).toMatchObject({ queues: ['close-pr', 'sweep'] });
 });
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the runtime role sends, fetches, completes, fails, cancels and supervises without an error',
   async () => {
     const owner = await withPgboss();
@@ -230,7 +221,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a webhook redelivery finds its job again after the job is lost, and drops it when the job finished',
   async () => {
     const owner = await withPgboss();
@@ -252,7 +243,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'without the queue the webhook intake fails, and a redelivery is accepted once the queue exists',
   async () => {
     const owner = await withoutPgboss();

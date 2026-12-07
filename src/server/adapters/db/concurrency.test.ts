@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { type Kysely, sql } from 'kysely';
-import { expect, test, vi } from 'vitest';
+import { expect, inject, test, vi } from 'vitest';
 import { z } from 'zod';
 import type { Database } from './schema.ts';
 import {
@@ -9,6 +9,7 @@ import {
   blockedBackends,
   emptyTestDatabase,
   realPostgresOnly,
+  requireTestDatabaseUrl,
   waitUntilBlocked,
   withConnections,
 } from './test-support.ts';
@@ -189,9 +190,7 @@ realPostgresOnly('withConnections gives independent backends that all live in th
   );
   expect(new Set(sessions.map((session) => session.first?.pid)).size).toBe(3);
   expect(sessions.map((session) => session.first?.pid)).toEqual(sessions.map((session) => session.again));
-  expect(sessions.map((session) => session.first?.name)).toEqual([
-    expect.stringMatching(/^cla_test_[0-9a-f]{12}$/),
-    expect.stringMatching(/^cla_test_[0-9a-f]{12}$/),
-    expect.stringMatching(/^cla_test_[0-9a-f]{12}$/),
-  ]);
+  const run = new URL(requireTestDatabaseUrl(inject('testDatabaseUrl'))).pathname.slice(1);
+  expect(run).toMatch(/^(?:cla_test_|cla_ci_\d{10}_)[0-9a-f]{12}$/);
+  expect(sessions.map((session) => session.first?.name)).toEqual([run, run, run]);
 });

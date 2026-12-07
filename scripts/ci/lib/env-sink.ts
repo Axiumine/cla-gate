@@ -27,7 +27,8 @@ export function sinkFor(env: Env, io: Io, appendFile: (file: string, text: strin
   }
   return {
     secret: (value) => {
-      io.out(`::add-mask::${value}`);
+      // The runner reads %25, %0D and %0A in a command's data as the character they stand for.
+      io.out(`::add-mask::${value.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
     },
     set: (name, value) => {
       appendFile(file, `${name}=${value}\n`);

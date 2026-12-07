@@ -12,7 +12,7 @@ import { captureLogs, testConfig } from '../../test-support.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
 import { insertSessionRow } from '../db/sessions-fixture/test-support.ts';
-import { migratedRuntimeDatabase, realPostgresRolesOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
 import { createLogger } from '../http/logger.ts';
 import { createPgBoss, runtimeBossOptions } from './boss.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
@@ -144,7 +144,7 @@ async function remaining(owner: Kysely<Database>) {
   };
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the runtime role schedules the retention sweep every day at 03:17 UTC, and a second start leaves the one schedule',
   async () => {
     const world: Scene = await scene();
@@ -161,7 +161,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a schedule that is due puts one retention-sweep job on the queue, and the worker deletes what is due as the runtime role and keeps the rest',
   async () => {
     const world = await scene();
@@ -177,7 +177,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a sweep that fails is retried within the bounded retries, and the retry finishes the work',
   async () => {
     const world = await scene();
@@ -198,7 +198,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'there is one retention sweep at a time: a second one is not queued while one waits or runs, and is when it is over',
   async () => {
     const world = await scene();
