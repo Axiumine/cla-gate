@@ -131,5 +131,14 @@
     "vite": "^8.3.8",
     "vitest": "5.1.1",
     "yaml": "^2.9.1"
+  },
+  "resolutions": {
+    "@stryker-mutator/core/minimatch": "^11.0.10",
+    "eslint-plugin-sonarjs/minimatch": "^11.0.10",
+    "get-uri/basic-ftp": "^6.2.4",
+    "node-gyp/tar": "^8.0.2",
+    "type-coverage-core/minimatch": "^11.0.10",
+    "typed-rest-client/qs": "^6.16.1",
+    "node-gyp@npm:latest": "patch:node-gyp@npm%3A13.1.0#~/.yarn/patches/node-gyp-npm-13.1.0-f9d5b0b5a3.patch"
   }
 }

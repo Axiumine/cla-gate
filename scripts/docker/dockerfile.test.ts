@@ -42,11 +42,12 @@ test('every other stage starts from an earlier stage: deps and runtime from base
   ]);
 });
 
-test('deps installs Corepack, copies only the three lockfile inputs and installs from the lockfile without build scripts', () => {
+test('deps installs Corepack, copies only the lockfile inputs and the Yarn patches, and installs without build scripts', () => {
   const { instructions } = stage('deps');
   expect(text(instructions).filter((line) => !line.startsWith('ENV '))).toEqual([
     'RUN npm install -g corepack@0.36.0 && corepack enable',
     'COPY package.json yarn.lock .yarnrc.yml ./',
+    'COPY .yarn/patches ./.yarn/patches',
     'RUN yarn install --immutable --mode=skip-build',
   ]);
 });
