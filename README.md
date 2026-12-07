@@ -110,7 +110,7 @@ A least-privilege App: Pull requests read and write, Checks write; Issues, Membe
 
 ## Quality gates
 
-Everything is strict by default: 100% coverage and type coverage, zero lint findings, no unused code, ratcheted structural caps. CI is authoritative (required: `static`, `coverage`, `qodana`, `codeql`); `yarn gate` runs the first two locally. Thresholds: [`docs/quality-gates.md`](docs/quality-gates.md). Tools, hooks, CI jobs: [`docs/toolchain.md`](docs/toolchain.md).
+Everything is strict by default: 100% coverage and type coverage, zero lint findings, no unused code, ratcheted structural caps. CI is authoritative (a pull request requires `static`, `coverage`, `codeql`; later [stages](CONTRIBUTING.md#branches) add their own); `yarn gate` runs the first two locally. Thresholds: [`docs/quality-gates.md`](docs/quality-gates.md). Tools, hooks, CI jobs: [`docs/toolchain.md`](docs/toolchain.md).
 
 ## Documentation map
 

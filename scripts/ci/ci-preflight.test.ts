@@ -3,19 +3,14 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { parse } from 'yaml';
-import { z } from 'zod';
 import { tempDir } from '../code-caps/test-support.ts';
-import { findOnPath, readText, symlink, writeExecutable } from './lib/test-support.ts';
+import { ciJobs } from '../semgrep-rules/test-support.ts';
+import { findOnPath, symlink, writeExecutable } from './lib/test-support.ts';
 
-// Runs the preflight step of .github/workflows/ci.yml for real, in bash, against a directory of stub tools.
+// Runs the preflight step of the jobs of the CI workflows (.github/workflows/ci.yml, integration.yml, candidate.yml and
+// mutation.yml) for real, in bash, against a directory of stub tools.
 
-const ROOT = path.resolve(import.meta.dirname, '../..');
-const workflowSchema = z.object({
-  jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ run: z.string().optional() })) })),
-});
-const parsed: unknown = parse(readText(path.join(ROOT, '.github/workflows/ci.yml')));
-const jobs = new Map(Object.entries(workflowSchema.parse(parsed).jobs));
+const jobs = new Map(ciJobs());
 
 function preflight(job: string): string {
   const script = jobs.get(job)?.steps[0]?.run;
@@ -88,7 +83,7 @@ test('exactly 4096 MiB is enough', () => {
   expect(run(preflight('static'), { freeMib: 4096 }).code).toBe(0);
 });
 
-test.each([['postgres'], ['e2e'], ['caddy'], ['container']])(
+test.each([['postgres-shard'], ['e2e'], ['caddy'], ['container']])(
   'the %s preflight needs a Docker daemon the runner user can reach',
   (job) => {
     const missing = run(preflight(job), {});
@@ -100,7 +95,7 @@ test.each([['postgres'], ['e2e'], ['caddy'], ['container']])(
   },
 );
 
-test.each([['postgres'], ['e2e'], ['caddy'], ['container']])(
+test.each([['postgres-shard'], ['e2e'], ['caddy'], ['container']])(
   'the %s preflight passes with a working daemon and prints its version',
   (job) => {
     const { code, out } = run(preflight(job), { stubs: { docker: 0 } });

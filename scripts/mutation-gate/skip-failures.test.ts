@@ -184,7 +184,7 @@ test.each(['Axiumine/cla_gate', 'octo_corp/cla_gate', 'Axiumine/cla-gate.v2', 'a
     const github = answering();
     const decision = await decide(skipEnv({ GITHUB_REPOSITORY: repository }), github.fetcher);
     expect(decision).toMatchObject({ skip: true, runId: 700 });
-    expect(github.calls[0]?.url.pathname).toBe(`/repos/${repository}/actions/workflows/ci.yml/runs`);
+    expect(github.calls[0]?.url.pathname).toBe(`/repos/${repository}/actions/workflows/mutation.yml/runs`);
   },
 );
 
@@ -195,7 +195,7 @@ test.each(['1', '9'.repeat(15), '1'.repeat(15), '123456789012345'])(
     const decision = await decide(skipEnv({ GITHUB_RUN_ID: id }), github.fetcher);
     expect(decision).toMatchObject({ skip: true, runId: 700 });
     expect(github.calls.map((call) => call.url.pathname.replace(/^.*\/actions\//, ''))).toEqual([
-      'workflows/ci.yml/runs',
+      'workflows/mutation.yml/runs',
       'runs/700/jobs',
     ]);
   },

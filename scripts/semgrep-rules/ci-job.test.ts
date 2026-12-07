@@ -5,9 +5,16 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { findOnPath, readText, writeExecutable } from '../ci/lib/test-support.ts';
 import { makeRepo, tempDir } from '../code-caps/test-support.ts';
-import { ciJob, ciTextOnSharedRunners, ciTextWithoutJobToken, listDir, repoText } from './test-support.ts';
+import {
+  CANDIDATE_WORKFLOW,
+  ciJob,
+  ciTextOnSharedRunners,
+  ciTextWithoutJobToken,
+  listDir,
+  repoText,
+} from './test-support.ts';
 
-// E20-S01: the `semgrep` job of .github/workflows/ci.yml, and its install step run for real in bash against a stub pipx.
+// E20-S01: the `semgrep` job of .github/workflows/candidate.yml, and its install step run for real in bash against a stub pipx.
 
 const job = ciJob('semgrep');
 const INSTALL = 'Install Semgrep (pinned, in the runner temp directory)';
@@ -33,7 +40,7 @@ test('the job is named semgrep, has no needs, runs on the shared self-hosted run
 });
 
 test('the job asks for no more than contents: read and holds no secret', () => {
-  const text = repoText('.github/workflows/ci.yml');
+  const text = repoText(CANDIDATE_WORKFLOW);
   expect(job.permissions).toBeUndefined();
   expect(job.env).toBeUndefined();
   expect(text).toMatch(/^permissions:\n {2}contents: read\n/m);

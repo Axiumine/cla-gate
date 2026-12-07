@@ -13,6 +13,7 @@ afterEach(() => {
   vi.doUnmock('./lib/dev-children.ts');
   vi.doUnmock('./lib/dev-servers.ts');
   vi.doUnmock('./lib/install-hooks.ts');
+  vi.doUnmock('./lib/pre-push.ts');
   vi.resetModules();
 });
 
@@ -57,4 +58,17 @@ test('dev hands the repository root, the environment and the real dependencies t
   const root = path.resolve(import.meta.dirname, '../..');
   expect(runDevServers).toHaveBeenCalledExactlyOnceWith({ root, env: process.env, deps: systemServersDeps, io: stdIo });
   expect(process.exitCode).toBe(6);
+});
+
+test('pre-push hands the dependencies of the working directory to the hook and takes its exit code', async () => {
+  const deps = { input: () => '', isAncestor: () => false, gate: () => Promise.resolve(0) };
+  const systemPrePushDeps = vi.fn(() => deps);
+  const runPrePush = vi.fn(() => Promise.resolve(5));
+  vi.doMock('./lib/pre-push.ts', () => ({ systemPrePushDeps, runPrePush }));
+  vi.resetModules();
+  await import('./pre-push.ts');
+  const { stdIo } = await import('../ci/lib/io.ts');
+  expect(systemPrePushDeps).toHaveBeenCalledExactlyOnceWith(process.cwd());
+  expect(runPrePush).toHaveBeenCalledExactlyOnceWith(deps, stdIo);
+  expect(process.exitCode).toBe(5);
 });

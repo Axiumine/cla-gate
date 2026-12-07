@@ -36,7 +36,8 @@ export default defineConfig({
         'tests/leaks/**',
       ],
       thresholds: { 100: true },
-      // lcov feeds Qodana (E20-S08): the coverage job uploads coverage/lcov.info as the artifact coverage-lcov.
+      // lcov is the machine-readable report for tools run by hand (a local Qodana run, an editor). No CI job reads it: Qodana
+      // runs on the candidate stage without a coverage input (E20-S08).
       reporter: ['text', 'lcov'],
     },
   },

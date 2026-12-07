@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, test } from 'vitest';
-import { ciJob, repoText } from '../semgrep-rules/test-support.ts';
+import { ciJob, INTEGRATION_WORKFLOW, repoText } from '../semgrep-rules/test-support.ts';
 import { expression } from './lib/test-support.ts';
 
-// E19-S08: the `container` job of .github/workflows/ci.yml builds the image from the checkout and runs the smoke test of the
+// E19-S08: the `container` job of .github/workflows/integration.yml builds the image from the checkout and runs the smoke test of the
 // operator stack on the shared runner's Docker daemon. Its place in the runner policy (docs/ci-runners.md), the order of its
 // steps and the cleanup that does not depend on the test are pinned here.
 
 const job = ciJob('container');
-const ciText = repoText('.github/workflows/ci.yml');
+const ciText = repoText(INTEGRATION_WORKFLOW);
 const names = job.steps.map((step) => step.name);
 const runs = job.steps.map((step) => step.run);
-// The text of the job below its own key.
-const text = ciText
-  .slice(ciText.indexOf('\n  container:\n') + 1, ciText.indexOf('\n  # Memory leak scenarios'))
-  .replace(/^.*\n/, '');
+// The text of the job below its own key. It is the last job of the file.
+const text = ciText.slice(ciText.indexOf('\n  container:\n') + 1).replace(/^.*\n/, '');
 
 /** How a shell spells a variable in braces, built so that no test string looks like an unfilled template. */
 function shellVariable(name: string): string {
@@ -38,9 +36,10 @@ test('the job is informative: it waits for no job and no job waits for it, so it
   expect(ciText).not.toMatch(/- container$/m);
 });
 
-test('the job runs on every pull request and every push to dev: no condition keeps it away', () => {
+test('the job runs on every push to dev and on no pull request: no condition keeps it away', () => {
   expect(job.if).toBeUndefined();
-  expect(ciText).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[dev\]/m);
+  expect(ciText).toMatch(/^on:\n {2}push:\n {4}branches: \[dev\]\n/m);
+  expect(ciText).not.toMatch(/^ {2}pull_request:/m);
 });
 
 test('the job starts with the preflight (a Docker daemon and Compose v2) and keeps tool state in the runner temp directory', () => {

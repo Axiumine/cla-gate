@@ -97,17 +97,17 @@ test('no step uploads SARIF by hand, only the CodeQL init and analyze actions of
   expect(cachePaths.filter((value) => value.includes('rules'))).toEqual([]);
 });
 
-test('the lefthook semgrep job is in the pre-push static-analysis group, runs yarn semgrep, and skips when the binary is absent', () => {
+test('the lefthook semgrep job is in the static-analysis group of the push gate, runs yarn semgrep, and skips when the binary is absent', () => {
   const jobSchema = z.object({ name: z.string(), run: z.string().optional(), skip: z.array(z.unknown()).optional() });
   const lefthook = z
     .object({
       'pre-commit': z.object({ jobs: z.array(z.unknown()) }),
-      'pre-push': z.object({
+      gate: z.object({
         jobs: z.array(z.object({ name: z.string(), group: z.object({ jobs: z.array(jobSchema) }).optional() })),
       }),
     })
     .parse(parse(repoText('lefthook.yml')));
-  const group = lefthook['pre-push'].jobs.find((job) => job.name === 'static-analysis')?.group;
+  const group = lefthook.gate.jobs.find((job) => job.name === 'static-analysis')?.group;
   const semgrep = group?.jobs.filter((job) => job.name === 'semgrep');
   expect(semgrep).toEqual([
     { name: 'semgrep', run: 'yarn semgrep', skip: [{ run: '! command -v semgrep >/dev/null 2>&1' }] },

@@ -8,14 +8,14 @@ import { z } from 'zod';
 import { exists, expression, findOnPath, readText, writeExecutable } from '../ci/lib/test-support.ts';
 import { git, makeRepo, tempDir } from '../code-caps/test-support.ts';
 import { compareNames } from '../code-caps/types.ts';
-import { ciJob, ciTextOnSharedRunners, repoText } from '../semgrep-rules/test-support.ts';
+import { ciJob, ciTextOnSharedRunners, INTEGRATION_WORKFLOW, repoText } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
 
-// E20-S06: the `e2e` job of .github/workflows/ci.yml. Its place in the runner policy (docs/ci-runners.md) and the order of its
+// E20-S06: the `e2e` job of .github/workflows/integration.yml. Its place in the runner policy (docs/ci-runners.md) and the order of its
 // steps are pinned here; the step that proves the baselines byte-stable runs for real in bash against a stub yarn.
 
 const job = ciJob('e2e');
-const ciText = repoText('.github/workflows/ci.yml');
+const ciText = repoText(INTEGRATION_WORKFLOW);
 const BYTE_STABLE = 'Visual baselines are byte-stable (two updates in a row give the same files)';
 const STOP_E2E = 'Remove the Playwright container';
 const STOP_PG = 'Remove the PostgreSQL container';
@@ -30,24 +30,18 @@ function step(name: string) {
 
 const rawJob = z
   .record(z.string(), z.unknown())
-  .parse(z.object({ jobs: z.object({ e2e: z.unknown() }) }).parse(yamlOf('.github/workflows/ci.yml')).jobs.e2e);
+  .parse(z.object({ jobs: z.object({ e2e: z.unknown() }) }).parse(yamlOf(INTEGRATION_WORKFLOW)).jobs.e2e);
 
-test('the job is named e2e, waits for static, runs on the shared self-hosted runners and may take 20 minutes', () => {
+test('the job is named e2e, waits for no job, runs on the shared self-hosted runners and may take 20 minutes', () => {
   expect(job.name).toBe('e2e');
-  expect(job.needs).toBe('static');
+  // `static` ran on the pull request: this stage repeats nothing of it.
+  expect(job.needs).toBeUndefined();
   expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'cla-ci']);
   expect(job['timeout-minutes']).toBe(20);
 });
 
 test('the job has no container, no services, no permissions of its own and no condition, so rule R7 is met and it cannot be skipped', () => {
-  expect(Object.keys(rawJob).sort(compareNames)).toEqual([
-    'env',
-    'name',
-    'needs',
-    'runs-on',
-    'steps',
-    'timeout-minutes',
-  ]);
+  expect(Object.keys(rawJob).sort(compareNames)).toEqual(['env', 'name', 'runs-on', 'steps', 'timeout-minutes']);
   expect(ciText).not.toMatch(/^ {4,}container:/m);
   expect(job.steps.filter((each) => each['continue-on-error'] !== undefined)).toEqual([]);
 });

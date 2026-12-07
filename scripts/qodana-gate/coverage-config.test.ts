@@ -3,8 +3,8 @@
 import { expect, test } from 'vitest';
 import vitestConfig from '../../vitest.config.ts';
 
-// E20-S08: Vitest also writes coverage/lcov.info, which the coverage job uploads for Qodana. Nothing else about the
-// coverage gate changes: the thresholds stay at 100% and the exclusion list stays the fixed one.
+// E20-S08: Vitest also writes coverage/lcov.info, for tools run by hand. Nothing else about the coverage gate changes: the
+// thresholds stay at 100% and the exclusion list stays the fixed one.
 
 const coverage = vitestConfig.test?.coverage;
 
