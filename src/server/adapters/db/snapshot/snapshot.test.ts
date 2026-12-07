@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
+import { PGlite } from '@electric-sql/pglite';
 import { type Kysely, sql } from 'kysely';
-import { expect, inject, onTestFinished, test } from 'vitest';
+import { expect, inject, onTestFinished, test, vi } from 'vitest';
 import { z } from 'zod';
 import { loadMigrationFiles, MigrationError } from '../migration-files.ts';
 import { migrate } from '../migrator.ts';
-import { createPgliteClient, openPgliteDatabase, pgliteDatabase } from '../pglite.ts';
+import { openPgliteDatabase } from '../pglite.ts';
 import type { Database } from '../schema.ts';
 import { buildPgliteSnapshots } from '../snapshot-build/test-support.ts';
 import setup, { MIGRATIONS_DIRECTORY, writePgliteSnapshots } from '../snapshot-setup/test-support.ts';
 import { seedTenant, writeMigrationDirectory } from '../test-support.ts';
-import { freshPgliteDatabase, migratedPgliteDatabase, openMigratedCopy } from './test-support.ts';
+import { freshPgliteDatabase, migratedPgliteDatabase, openCopy, openMigratedCopy } from './test-support.ts';
 
 // The tests share no database: each gets a copy of a data directory made once per run. Two things have to hold. A copy is
 // the database that initdb (and the real migrator) gives, and nothing done to one copy can be seen in another.
@@ -80,11 +82,14 @@ test('a copy of the empty data directory is what initdb gives', async () => {
 test('a copy of the migrated data directory is what initdb and the real migrator give', async () => {
   const migrated = await closing(openPgliteDatabase());
   await migrate(migrated, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  // As written first: `migratedPgliteDatabase` runs the migrator on its copy and would repair an unmigrated one.
+  const written = await closing(openCopy(inject('pgliteSnapshots').migrated));
   const copy = await closing(migratedPgliteDatabase());
   const expected = await fingerprint(migrated);
   for (const kind of ['trigger ', 'function ', 'constraint ', 'row schema_migrations ']) {
     expect(expected.some((line) => line.startsWith(kind))).toBe(true);
   }
+  expect(await fingerprint(written)).toEqual(expected);
   expect(await fingerprint(copy)).toEqual(expected);
 });
 
@@ -155,11 +160,66 @@ test('the build writes the data directory right after initdb and again once migr
   const directory = await temporaryDirectory();
   const snapshots = { empty: path.join(directory, 'empty.tar'), migrated: path.join(directory, 'migrated.tar') };
   await buildPgliteSnapshots(snapshots, await writeMigrationDirectory(FIRST));
-  const schema = await writeMigrationDirectory(FIRST);
-  const migrated = await closing(openMigratedCopy(snapshots.migrated, schema));
+  // Both are read as written: running the migrator first would repair a data directory dumped too early.
+  const migrated = await closing(openCopy(snapshots.migrated));
   expect((await migrated.introspection.getTables()).map((table) => table.name)).toEqual(['one', 'schema_migrations']);
-  const empty = await closing(pgliteDatabase(createPgliteClient({ loadDataDir: await openAsBlob(snapshots.empty) })));
+  const applied = await sql<{ name: string }>`select name from schema_migrations`.execute(migrated);
+  expect(applied.rows).toEqual([{ name: '001_one.sql' }]);
+  const empty = await closing(openCopy(snapshots.empty));
   expect(await empty.introspection.getTables()).toEqual([]);
+});
+
+/** A directory as a run leaves it, for the process `pid`. */
+async function leftBy(parent: string, pid: number): Promise<string> {
+  const name = `pglite-${pid}-abc123`;
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- test: inside a directory created by mkdtemp
+  await fs.mkdir(path.join(parent, name));
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- test: inside the directory made on the line above
+  await fs.writeFile(path.join(parent, name, 'empty.tar'), 'left over');
+  return name;
+}
+
+/** The pid of a process that has ended. */
+const deadPid = (): number => spawnSync(process.execPath, ['--eval', '']).pid;
+
+const inOrder = (names: readonly string[]): string[] => names.toSorted((a, b) => a.localeCompare(b));
+
+async function namesIn(directory: string): Promise<string[]> {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- test: a directory created by mkdtemp
+  return inOrder(await fs.readdir(directory));
+}
+
+test('a run removes what a killed run left, and nothing of a run that is still going or of anybody else', async () => {
+  const parent = await temporaryDirectory();
+  await leftBy(parent, deadPid());
+  const concurrent = await leftBy(parent, process.ppid);
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- test: inside a directory created by mkdtemp above
+  await fs.mkdir(path.join(parent, 'pglite-of-someone-else'));
+
+  const first = await writePgliteSnapshots(await writeMigrationDirectory(FIRST), parent);
+  onTestFinished(first.remove);
+  const own = path.basename(path.dirname(first.snapshots.empty));
+  expect(own.startsWith(`pglite-${process.pid}-`)).toBe(true);
+  expect(await namesIn(parent)).toEqual(inOrder([concurrent, own, 'pglite-of-someone-else']));
+
+  // A second run beside the first one, in the same process or not, leaves it alone.
+  const second = await writePgliteSnapshots(await writeMigrationDirectory(FIRST), parent);
+  await second.remove();
+  expect(await namesIn(parent)).toEqual(inOrder([concurrent, own, 'pglite-of-someone-else']));
+});
+
+test('a directory stays when its process may not be signalled: it exists, under another user', async () => {
+  const parent = await temporaryDirectory();
+  const foreign = await leftBy(parent, deadPid());
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+  });
+  onTestFinished(() => {
+    kill.mockRestore();
+  });
+  const { remove } = await writePgliteSnapshots(await writeMigrationDirectory(FIRST), parent);
+  await remove();
+  expect(await namesIn(parent)).toEqual([foreign]);
 });
 
 test('a migration that fails leaves no data directory behind', async () => {
@@ -180,5 +240,11 @@ test('a migration added after the data directory was made is applied to the copy
   expect((await db.introspection.getTables()).map((table) => table.name)).toEqual(['one', 'schema_migrations', 'two']);
 
   const edited = await writeMigrationDirectory({ '001_one.sql': 'create table one (id bigint);' });
+  const close = vi.spyOn(PGlite.prototype, 'close');
+  onTestFinished(() => {
+    close.mockRestore();
+  });
   await expect(openMigratedCopy(snapshots.migrated, edited)).rejects.toThrow(MigrationError);
+  // The instance of the refused copy is not left open.
+  expect(close).toHaveBeenCalledTimes(1);
 });

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { promisify } from 'node:util';
@@ -25,6 +25,9 @@ const SNAPSHOT_PARENT = path.join(REPOSITORY, '.vitest');
 
 /** Named in a string, and not imported: see above. */
 const BUILDER = new URL('../snapshot-build/test-support.ts', import.meta.url).href;
+
+/** The directory of a run is `pglite-<pid of its main process>-<random>`. */
+const OWNED = /^pglite-(\d+)-/;
 
 const BUILD = `
 const [builder, empty, migrated, migrations] = process.argv.slice(1);
@@ -53,11 +56,39 @@ export interface WrittenSnapshots {
   readonly remove: () => Promise<void>;
 }
 
-/** Writes both archives into a new directory under `parent`, which is created when missing. Nothing stays when it fails. */
+/** False only when no process has this pid. Signal 0 sends nothing, and any other refusal means that somebody is there. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !(error instanceof Error && 'code' in error && error.code === 'ESRCH');
+  }
+}
+
+/**
+ * Removes what runs left that were killed before their teardown (Stryker kills a test runner that times out). A run that is
+ * still going keeps its directory. Pids are those of one machine: runs that share a checkout from different PID namespaces
+ * cannot see each other.
+ */
+async function removeAbandoned(parent: string): Promise<void> {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- test helper: the .vitest directory, or a temporary one of a test
+  const abandoned = (await readdir(parent)).filter((name) => {
+    const owner = OWNED.exec(name)?.[1];
+    return owner !== undefined && !isRunning(Number(owner));
+  });
+  await Promise.all(abandoned.map((name) => rm(path.join(parent, name), { recursive: true, force: true })));
+}
+
+/**
+ * Writes both archives into a new directory under `parent`, which is created when missing, after removing the directories
+ * of dead runs there. Nothing of this run stays when it fails.
+ */
 export async function writePgliteSnapshots(migrationsDirectory: string, parent: string): Promise<WrittenSnapshots> {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- test helper: the .vitest directory, or a temporary one of a test
   await mkdir(parent, { recursive: true });
-  const directory = await mkdtemp(path.join(parent, 'pglite-'));
+  await removeAbandoned(parent);
+  const directory = await mkdtemp(path.join(parent, `pglite-${process.pid}-`));
   const remove = (): Promise<void> => rm(directory, { recursive: true, force: true });
   const snapshots = { empty: path.join(directory, 'empty.tar'), migrated: path.join(directory, 'migrated.tar') };
   const arguments_ = [BUILDER, snapshots.empty, snapshots.migrated, migrationsDirectory];
