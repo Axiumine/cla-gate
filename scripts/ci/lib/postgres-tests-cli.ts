@@ -24,6 +24,8 @@ const USAGE = 'usage: ci-postgres-tests <lan|roles|parity|soak>';
 export const PARITY_WORKERS = 4;
 
 interface TestRun {
+  /** What is spawned; `yarn` when not given. */
+  readonly command?: 'node';
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
 }
@@ -39,6 +41,7 @@ function flags(on: { readonly roles?: true; readonly ci?: true; readonly perWork
 }
 
 const SERVER = ['vitest', 'run', '--project', 'server'] as const;
+const SOAK = ['--expose-gc', 'scripts/soak/soak.ts', 'server'] as const;
 
 /** A list that came out empty would make Vitest run everything, or leave nothing out of the parallel run. */
 function required(files: readonly string[]): readonly string[] {
@@ -76,8 +79,10 @@ const PLANS = new Map<string, (env: Env, files: RealPostgresFiles) => TestRun>([
       return { args: [...SERVER, `--maxWorkers=${PARITY_WORKERS}`], env: flags({ ci: true, perWorker: true }) };
     },
   ],
-  // No test run: `yarn soak` (scripts/soak/), whose database gets CI's name so that a later job can sweep it.
-  ['soak', () => ({ args: ['soak'], env: flags({ ci: true }) })],
+  // No test run: the soak (scripts/soak/), whose database gets CI's name so that a later job can sweep it. It is what
+  // `yarn soak` runs, without Yarn in between: Yarn leaves SIGINT to the process group, and a cancelled job signals only
+  // the first process of its step, from which `runChild` hands the signal on so that the soak can drop its database.
+  ['soak', () => ({ command: 'node', args: SOAK, env: flags({ ci: true }) })],
 ]);
 
 /** Exit code: the one of Vitest, 1 when the run is refused, 2 usage. */
@@ -94,7 +99,7 @@ export async function runPostgresTestsCli(argv: readonly string[], env: Env, io:
       throw new Error('DATABASE_URL is empty');
     }
     const run = plan(env, deps.files());
-    return await deps.run('yarn', run.args, run.env);
+    return await deps.run(run.command ?? 'yarn', run.args, run.env);
   } catch (error) {
     reportLines('ci-postgres-tests', mode, error).forEach((line) => {
       io.err(line);

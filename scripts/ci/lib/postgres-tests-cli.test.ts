@@ -76,13 +76,14 @@ test('parity runs the server project with four workers, a database for each, and
   ]);
 });
 
-test('soak runs `yarn soak`, with CI database names so that a later job can sweep what a killed run leaves', async () => {
+// Node itself, not Yarn: a signal to the step has to reach the soak, which drops its database on it.
+test('soak runs what `yarn soak` runs, with CI database names so that a later job can sweep what a killed run leaves', async () => {
   const { code, spawns } = await run(['soak'], { ...SHARED, CLA_ROLE_TESTS: '1', CLA_PG_PER_WORKER: '1' });
   expect(code).toBe(0);
   expect(spawns).toEqual([
     {
-      command: 'yarn',
-      args: ['soak'],
+      command: 'node',
+      args: ['--expose-gc', 'scripts/soak/soak.ts', 'server'],
       env: { REQUIRE_REAL_POSTGRES: '1', CLA_ROLE_TESTS: '', CLA_TEST_CI_DATABASES: '1', CLA_PG_PER_WORKER: '' },
     },
   ]);

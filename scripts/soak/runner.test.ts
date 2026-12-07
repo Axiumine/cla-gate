@@ -75,6 +75,15 @@ test('a target that cannot be opened or closed is an error, not a verdict', asyn
   expect(unclosed.err).toEqual(['soak: the run failed: still busy']);
 });
 
+test('a close that fails after a failed round does not hide why the round failed', async () => {
+  const { deps, err } = world(() => 0, {
+    round: () => Promise.reject(new Error('the jobs did not finish')),
+    close: () => Promise.reject(new Error('still busy')),
+  });
+  expect(await runSoak(deps, PLAN)).toBe(EXIT_ERROR);
+  expect(err).toEqual(['soak: closing failed too: still busy', 'soak: the run failed: the jobs did not finish']);
+});
+
 test('a plan with too few rounds to judge is an error', async () => {
   const { deps, err } = world(() => 0);
   expect(await runSoak(deps, { ...PLAN, rounds: 5 })).toBe(EXIT_ERROR);

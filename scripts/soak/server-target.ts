@@ -4,11 +4,12 @@
 // The server (server.ts) as the target of the soak. A round sends the requests of requests.ts, then waits for their jobs
 // (settle.ts), so that the sample taken afterwards is of a server at rest and a round in which the work did not happen is an
 // error, not a pass.
+import type { FakeGitHub } from './fake-github.ts';
 import { sendAll } from './load.ts';
 import { delivery, READS, UNSIGNED_DELIVERY } from './requests.ts';
 import type { Target } from './runner.ts';
 import { type Running, type StartOptions, startServer } from './server.ts';
-import { authorOf } from './server-settings.ts';
+import { authorOf, verdictOf } from './server-settings.ts';
 import { settle } from './settle.ts';
 
 export interface Load {
@@ -24,6 +25,19 @@ export interface ServerTargetOptions extends StartOptions {
   readonly settleTimeoutMs?: number;
 }
 
+interface Observed {
+  readonly github: Pick<FakeGitHub, 'unknown'>;
+  readonly errors: readonly string[];
+}
+
+/** @throws Error when the server asked GitHub for something nobody answers, or reported an error or a failed job. */
+export function assertNothingUnexpected({ github, errors }: Observed, when: string): void {
+  const unknown = github.unknown();
+  if (unknown.length > 0 || errors.length > 0) {
+    throw new Error(`unexpected ${when}: GitHub requests [${unknown.join(', ')}], errors [${errors.join(', ')}]`);
+  }
+}
+
 /** One round; `index` makes its pull request numbers new. */
 async function round(options: ServerTargetOptions, running: Running, index: number): Promise<void> {
   const { pullRequests, reads } = options.load;
@@ -33,13 +47,9 @@ async function round(options: ServerTargetOptions, running: Running, index: numb
   const requests = [...deliveries, ...others, UNSIGNED_DELIVERY];
   await sendAll(running.site, requests, index * requests.length);
   const ids = deliveries.map((each) => each.id);
-  await settle({ owner: options.database.owner, deliveries: ids, prNumbers, timeoutMs: options.settleTimeoutMs });
-  const unknown = running.github.unknown();
-  if (unknown.length > 0 || running.errors.length > 0) {
-    throw new Error(
-      `unexpected in round: GitHub requests [${unknown.join(', ')}], errors [${running.errors.join(', ')}]`,
-    );
-  }
+  const verdicts = new Map(prNumbers.map((number) => [number, verdictOf(number)]));
+  await settle({ owner: options.database.owner, deliveries: ids, verdicts, timeoutMs: options.settleTimeoutMs });
+  assertNothingUnexpected(running, 'in round');
 }
 
 /** Starts the server; `close` stops it and removes the database. The database is removed too when the start fails. */
@@ -48,7 +58,8 @@ export async function openServerTarget(options: ServerTargetOptions): Promise<Ta
   try {
     running = await startServer(options);
   } catch (error) {
-    await options.database.drop();
+    // Why the server did not start is the error; a database that stays says so itself.
+    await options.database.drop().catch(() => undefined);
     throw error;
   }
   return {
@@ -59,6 +70,8 @@ export async function openServerTarget(options: ServerTargetOptions): Promise<Ta
       } finally {
         await options.database.drop();
       }
+      // What the server logged or asked of GitHub after the last round, its own shutdown included.
+      assertNothingUnexpected(running, 'after the rounds');
     },
   };
 }

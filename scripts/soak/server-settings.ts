@@ -34,8 +34,13 @@ export function environment(url: string, port: number): Readonly<Record<string, 
   };
 }
 
-/** Pull requests with an odd number come from someone who signed (success), the others from someone who did not (failure and a comment). */
-export const authorOf = (prNumber: number): number => (prNumber % 2 === 1 ? CAROL.githubId : FRANK.githubId);
+export type Verdict = 'success' | 'failure';
+
+/** Pull requests with an odd number come from someone who signed, the others from someone who did not. */
+const isSigned = (prNumber: number): boolean => prNumber % 2 === 1;
+export const authorOf = (prNumber: number): number => (isSigned(prNumber) ? CAROL.githubId : FRANK.githubId);
+/** What the check of a pull request must say: failure comes with a comment. */
+export const verdictOf = (prNumber: number): Verdict => (isSigned(prNumber) ? 'success' : 'failure');
 
 export const soakGitHub = (): FakeGitHub =>
   fakeGitHub({

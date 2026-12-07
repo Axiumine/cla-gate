@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import { randomUUID } from 'node:crypto';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { CAROL, FRANK } from '../../e2e/support/world/people.ts';
 import { memoryBoss } from './memory-boss.ts';
 import { openRehearsalDatabase } from './rehearsal-database.ts';
 import { authorOf } from './server-settings.ts';
-import { openServerTarget, type ServerTargetOptions } from './server-target.ts';
+import { assertNothingUnexpected, openServerTarget, type ServerTargetOptions } from './server-target.ts';
+import { settle } from './settle.ts';
 import type { SoakDatabase } from './soak-database.ts';
 
 // The real server, booted on PGlite with the queue in memory: what a round does and what makes it fail.
@@ -95,6 +97,72 @@ test('an error the server logs fails the round and is named by its message only'
   await expect(target.round(0)).rejects.toThrow(
     /^unexpected in round: GitHub requests \[\], errors \[made\.up_1, made\.up_2, made\.up_3\]$/,
   );
+  await expect(target.close()).rejects.toThrow(/^unexpected after the rounds: /);
+});
+
+test('an error logged after the last round fails the run when the server is closed', async () => {
+  const { database, drop } = await watched();
+  const createJobQueue: SoakDatabase['boot']['createJobQueue'] = async (config, logger, workers) => {
+    const queue = await database.boot.createJobQueue(config, logger, workers);
+    const stop = () => {
+      logger.error('made.up_late');
+      return queue.stop();
+    };
+    return { ...queue, stop };
+  };
+  const target = await openServerTarget({
+    database: { ...database, boot: { ...database.boot, createJobQueue } },
+    load: LOAD,
+  });
+  await target.round(0);
+  await expect(target.close()).rejects.toThrow(
+    /^unexpected after the rounds: GitHub requests \[\], errors \[made\.up_late\]$/,
+  );
+  expect(drop).toHaveBeenCalledOnce();
+});
+
+test('a request that GitHub does not know is as unexpected as an error', () => {
+  const github = { unknown: () => ['GET /user'] };
+  const asked = () => {
+    assertNothingUnexpected({ github, errors: [] }, 'after the rounds');
+  };
+  expect(asked).toThrow('unexpected after the rounds: GitHub requests [GET /user], errors []');
+  const quiet = () => {
+    assertNothingUnexpected({ github: { unknown: () => [] }, errors: [] }, 'in round');
+  };
+  expect(quiet).not.toThrow();
+});
+
+test('a pull request of someone whose signature does not count is an error, not a verdict like any other', async () => {
+  const { database } = await watched();
+  const target = await open({ database, load: LOAD });
+  const { id } = await database.owner.selectFrom('users').select('id').limit(1).executeTakeFirstOrThrow();
+  await database.owner
+    .updateTable('signatures')
+    .set({ revoked_at: new Date(), revoked_by: id })
+    .where('revoked_at', 'is', null)
+    .execute();
+  await expect(target.round(0)).rejects.toThrow(/^pull request 100[13] was judged failure, expected success$/);
+});
+
+test('a pull request that passed although it had to fail is an error too', async () => {
+  const { database } = await watched();
+  const target = await open({ database, load: LOAD });
+  await target.round(0);
+  const waiting = { owner: database.owner, deliveries: [randomUUID()], timeoutMs: 0 };
+  await expect(settle({ ...waiting, verdicts: new Map([[1001, 'failure']]) })).rejects.toThrow(
+    'pull request 1001 was judged success, expected failure',
+  );
+});
+
+test('a start that fails is reported as such, even when the database then cannot be removed', async () => {
+  const { database } = await watched();
+  const broken = {
+    ...database,
+    boot: { ...database.boot, createJobQueue: () => Promise.reject(new Error('no queue')) },
+    drop: () => Promise.reject(new Error('still there')),
+  };
+  await expect(openServerTarget({ database: broken, load: LOAD })).rejects.toThrow(/the server did not start/);
 });
 
 test('a server that does not start is an error, and its database is removed', async () => {

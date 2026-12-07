@@ -472,8 +472,9 @@ jobs:
   # purpose, passes without the leak and reports an error when the jobs are not worked. The soak itself uses the shared LAN
   # server as `postgres-parity` does: the secret CI_DATABASE_URL of the environment `ci-postgres`, in the env of two steps
   # only, `yarn ci:postgres lan` before it, a database `cla_ci_*` of its own that it drops at the end (a later job's sweep
-  # drops the one of a run that was killed), and the server connected as `cla_app`. `ci:postgres-tests soak` sets the flag
-  # for that name; `yarn soak` is what it runs.
+  # drops the one of a run that was killed), and the server connected as `cla_app`. `scripts/ci/postgres-tests.ts soak` sets
+  # the flag for that name and runs what `yarn soak` runs. Its step starts it with `exec node`, not through Yarn: a cancel or
+  # a timeout signals only the first process of a step, and the soak drops its database when the signal reaches it.
   server-soak:
     name: server-soak
     runs-on: [self-hosted, Linux, X64, cla-ci]
@@ -556,7 +557,7 @@ jobs:
         env:
           CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
       - name: Server memory soak on the LAN server, with pg-boss
-        run: yarn ci:postgres-tests soak
+        run: exec node scripts/ci/postgres-tests.ts soak
         env:
           DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 

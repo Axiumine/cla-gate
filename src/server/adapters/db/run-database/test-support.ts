@@ -59,7 +59,7 @@ export const ENSURE_RUNTIME_ROLE = `
  * A database of this run. CI's own do not wait for the standbys of a replicated server on each commit (the setting is
  * the database's, so no other database is affected and every connection to this one gets it).
  */
-async function createOwnDatabase(admin: Admin, name: string, env: Environment, wait: Pause): Promise<void> {
+export async function createOwnDatabase(admin: Admin, name: string, env: Environment, wait: Pause): Promise<void> {
   await createDatabase(admin, name, wait);
   if (isCiRun(env)) {
     await admin.query(`alter database ${pg.escapeIdentifier(name)} set synchronous_commit = off`);

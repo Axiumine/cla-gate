@@ -47,14 +47,17 @@ async function collect(deps: RunnerDeps, target: Target, rounds: number): Promis
   return samples;
 }
 
-/** Opens the target, runs every round and closes it, also when a round failed. */
+/** Opens the target, runs every round and closes it, also when a round failed: that failure stays the one reported. */
 async function soak(deps: RunnerDeps, rounds: number): Promise<Sample[]> {
   const target = await deps.open();
-  try {
-    return await collect(deps, target, rounds);
-  } finally {
-    await target.close();
-  }
+  const samples = await collect(deps, target, rounds).catch(async (error: unknown) => {
+    await target.close().catch((closing: unknown) => {
+      deps.io.err(`soak: closing failed too: ${messageOf(closing)}`);
+    });
+    throw error;
+  });
+  await target.close();
+  return samples;
 }
 
 function verdictLine(maxSlope: number, verdict: Verdict): string {

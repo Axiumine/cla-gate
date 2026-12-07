@@ -88,7 +88,8 @@ test('each secret of the LAN server is in the env of one step: never in a job, a
     ['postgres-parity', { name: PREPARE, run: 'yarn ci:postgres lan', env: { CI_DATABASE_URL: SECRET } }],
     ['postgres-parity', { name: PARITY_TESTS, run: 'yarn ci:postgres-tests parity', env: { DATABASE_URL: SECRET } }],
     ['server-soak', { name: PREPARE, run: 'yarn ci:postgres lan', env: { CI_DATABASE_URL: SECRET } }],
-    ['server-soak', { name: SOAK, run: 'yarn ci:postgres-tests soak', env: { DATABASE_URL: SECRET } }],
+    // `exec` and no Yarn: the signals of a cancelled job reach the soak, which drops its database on them.
+    ['server-soak', { name: SOAK, run: 'exec node scripts/ci/postgres-tests.ts soak', env: { DATABASE_URL: SECRET } }],
   ]);
   for (const [id] of LAN_JOBS) {
     expect(jobNamed(id)['env'], id).toBeUndefined();

@@ -1,63 +1,123 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import { EventEmitter } from 'node:events';
 import { expect, test, vi } from 'vitest';
 import { createPgDatabase } from '../../src/server/adapters/db/pg.ts';
 import { openPostgresDatabase, runtimeUrlOf } from './postgres-database.ts';
 import { type PostgresDeps, systemPostgres } from './postgres-run.ts';
+import type { StopEvent } from './stop-guard.ts';
 
 const URL_OF_SERVER = 'postgres://ci:made-up@db.example.test:5432/postgres';
+
+type Step = 'create' | 'end' | 'open' | 'destroy' | 'remove' | 'force';
 
 interface Fakes {
   readonly rows?: readonly unknown[];
   readonly migrateCode?: number;
+  /** The steps that fail. `end` is the close of the connection the database was made on, the second one. */
+  readonly failing?: readonly Step[];
+  /** What making the database waits for. */
+  readonly creating?: Promise<undefined>;
+}
+
+/** What one query was, as the calls record it. */
+function queryOf(text: string): string {
+  if (text.includes('extract(epoch')) {
+    return 'clock';
+  }
+  if (text.includes('with (force)')) {
+    return `force drop ${text.split('"')[1]}`;
+  }
+  return text.includes('create role cla_app') ? 'ensure role' : 'inspect';
+}
+
+/** The calls in order; one of a step that is to fail rejects. */
+function recorder(failing: readonly Step[]) {
+  const calls: string[] = [];
+  const done = (call: string, step?: Step): Promise<void> => {
+    calls.push(call);
+    const fails = step !== undefined && failing.includes(step);
+    return fails ? Promise.reject(new Error(`${step} failed`)) : Promise.resolve();
+  };
+  return { calls, done };
+}
+
+type Recorder = ReturnType<typeof recorder>;
+
+/** The signals of the process, and its end. */
+function fakeStops({ calls }: Recorder) {
+  const events = new EventEmitter<Record<StopEvent, [cause?: unknown]>>();
+  const exit = vi.fn<(code: number) => void>((code) => {
+    calls.push(`exit ${code}`);
+  });
+  const stops: PostgresDeps['stops'] = {
+    on: (event, listener) => events.on(event, listener),
+    off: (event, listener) => events.off(event, listener),
+    exit,
+  };
+  return { stops, events, exit, listeners: () => events.eventNames().length };
+}
+
+function fakeConnect({ calls, done }: Recorder, rows: readonly unknown[]): PostgresDeps['connect'] {
+  let connections = 0;
+  return (url) => {
+    calls.push(`connect ${new URL(url).pathname}`);
+    connections += 1;
+    const makesIt = connections === 2;
+    return Promise.resolve({
+      query: async (text) => {
+        const call = queryOf(text);
+        await done(call, call.startsWith('force drop') ? 'force' : undefined);
+        return { rows: call === 'clock' ? [{ seconds: 1_000_000_000 }] : rows };
+      },
+      end: () => done('end', makesIt ? 'end' : undefined),
+    });
+  };
+}
+
+/** The owner's connection: a real pool that never connects, because the soak does nothing here with it but end it. */
+function fakeOpen({ calls, done }: Recorder, failing: readonly Step[]) {
+  let onError: ((error: Error) => void) | undefined;
+  const open: PostgresDeps['open'] = (options) => {
+    calls.push(`open ${options.connectionString}`);
+    if (failing.includes('open')) {
+      throw new Error('open failed');
+    }
+    onError = options.onError;
+    const db = createPgDatabase({ connectionString: 'postgres://nobody@127.0.0.1:1/none', onError: options.onError });
+    vi.spyOn(db, 'destroy').mockImplementation(() => done('destroy owner', 'destroy'));
+    return db;
+  };
+  return { open, fail: () => onError?.(new Error('postgres://secret')) };
 }
 
 /** A server in memory: it records what was asked of it, in order. */
-function fakeServer({ rows = [{ name: 'postgres', holds_migrations: false }], migrateCode = 0 }: Fakes = {}) {
-  const calls: string[] = [];
-  const destroy = vi.fn(() => {
-    calls.push('destroy owner');
-    return Promise.resolve();
-  });
-  let onError: ((error: Error) => void) | undefined;
+function fakeServer({ rows = [{ name: 'postgres', holds_migrations: false }], ...fakes }: Fakes = {}) {
+  const record = recorder(fakes.failing ?? []);
+  const { calls, done } = record;
+  const { stops, ...signals } = fakeStops(record);
+  const { open, fail } = fakeOpen(record, fakes.failing ?? []);
   const deps: PostgresDeps = {
-    connect: (url) => {
-      calls.push(`connect ${new URL(url).pathname}`);
-      return Promise.resolve({
-        query: (text) => {
-          calls.push(text.includes('create role cla_app') ? 'ensure role' : 'inspect');
-          return Promise.resolve({ rows });
-        },
-        end: () => {
-          calls.push('end');
-          return Promise.resolve();
-        },
-      });
-    },
+    stops,
+    open,
+    connect: fakeConnect(record, rows),
     randomHex: () => 'abc123',
-    createRun: (_admin, env, hex) => {
-      calls.push(`create ${env['MARK']} ${hex}`);
-      return Promise.resolve('cla_test_abc123');
+    createOwn: async (_admin, name, env) => {
+      await done(`create ${name} ${env['MARK']}`, 'create');
+      await fakes.creating;
+      calls.push('created');
     },
-    removeRun: (_admin, name) => {
-      calls.push(`remove ${name}`);
-      return Promise.resolve();
-    },
-    migrate: (options) => {
-      calls.push(`migrate ${new URL(String(options.env['MIGRATION_DATABASE_URL'])).pathname}`);
-      return Promise.resolve(migrateCode);
-    },
-    open: (options) => {
-      calls.push(`open ${options.connectionString}`);
-      onError = options.onError;
-      // A real pool that never connects: the soak does nothing here with the owner connection but end it.
-      const db = createPgDatabase({ connectionString: 'postgres://nobody@127.0.0.1:1/none', onError: options.onError });
-      vi.spyOn(db, 'destroy').mockImplementation(destroy);
-      return db;
+    removeRun: (_admin, name) => done(`remove ${name}`, 'remove'),
+    migrate: async (options) => {
+      await done(`migrate ${new URL(String(options.env['MIGRATION_DATABASE_URL'])).pathname}`);
+      return fakes.migrateCode ?? 0;
     },
   };
-  return { deps, calls, fail: () => onError?.(new Error('postgres://secret')) };
+  return { deps, calls, fail, ...signals };
 }
+
+const ENV = { DATABASE_URL: URL_OF_SERVER, MARK: 'env' };
+const REMOVAL = ['connect /postgres', 'remove cla_test_abc123', 'end'];
 
 function io() {
   const out: string[] = [];
@@ -81,7 +141,11 @@ test('a database of its own is made, migrated by the owner, served as cla_app an
     'connect /postgres',
     'inspect',
     'ensure role',
-    'create env abc123',
+    'clock',
+    'end',
+    'connect /postgres',
+    'create cla_test_abc123 env',
+    'created',
     'end',
     'migrate /cla_test_abc123',
     `open ${owner}`,
@@ -117,6 +181,117 @@ test('a migration that fails removes the database it was run on', async () => {
     'remove cla_test_abc123',
     'end',
   ]);
+});
+
+test.each(['create', 'end', 'open'] as const)(
+  'a failure right after the database was made still removes it (%s)',
+  async (step) => {
+    const server = fakeServer({ failing: [step] });
+    await expect(openPostgresDatabase(ENV, io().io, server.deps)).rejects.toThrow(`${step} failed`);
+    expect(server.calls.slice(-3)).toEqual(REMOVAL);
+    expect(server.listeners()).toBe(0);
+  },
+);
+
+test('an owner connection that does not close still has the database removed', async () => {
+  const server = fakeServer({ failing: ['destroy'] });
+  const database = await openPostgresDatabase(ENV, io().io, server.deps);
+  await expect(database.drop()).rejects.toThrow('destroy failed');
+  expect(server.calls.slice(-3)).toEqual(REMOVAL);
+});
+
+test('a database that could not be removed is named, so that somebody can remove it', async () => {
+  const server = fakeServer({ failing: ['remove'] });
+  const lines = io();
+  const database = await openPostgresDatabase(ENV, lines.io, server.deps);
+  await expect(database.drop()).rejects.toThrow('remove failed');
+  expect(lines.err).toEqual(['soak: the database cla_test_abc123 could not be dropped: drop it by hand']);
+});
+
+test('the failure that is reported is the first one, also when the database then stays', async () => {
+  const server = fakeServer({ failing: ['open', 'remove'] });
+  const lines = io();
+  await expect(openPostgresDatabase(ENV, lines.io, server.deps)).rejects.toThrow('open failed');
+  expect(lines.err).toEqual(['soak: the database cla_test_abc123 could not be dropped: drop it by hand']);
+});
+
+test('a signal while a database that cannot be made is asked for still looks for it', async () => {
+  const made = Promise.withResolvers<undefined>();
+  const server = fakeServer({ creating: made.promise });
+  const opened = openPostgresDatabase(ENV, io().io, server.deps);
+  const refused = expect(opened).rejects.toThrow('no room');
+  await vi.waitFor(() => {
+    expect(server.calls).toContain('create cla_test_abc123 env');
+  });
+  server.events.emit('SIGINT');
+  made.reject(new Error('no room'));
+  await refused;
+  await vi.waitFor(() => {
+    expect(server.exit).toHaveBeenCalledWith(130);
+  });
+  expect(server.calls).toContain('force drop cla_test_abc123');
+});
+
+test('a run of CI gets the name its sweep knows', async () => {
+  const server = fakeServer();
+  const database = await openPostgresDatabase({ ...ENV, CLA_TEST_CI_DATABASES: '1' }, io().io, server.deps);
+  expect(new URL(database.url).pathname).toBe('/cla_ci_1000000000_abc123');
+});
+
+test.each([
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+  ['SIGHUP', 129],
+] as const)(
+  '%s drops the database by force, with the server still connected, and ends with %i',
+  async (signal, code) => {
+    const server = fakeServer();
+    const lines = io();
+    await openPostgresDatabase(ENV, lines.io, server.deps);
+    server.calls.length = 0;
+    server.events.emit(signal);
+    await vi.waitFor(() => {
+      expect(server.exit).toHaveBeenCalledWith(code);
+    });
+    expect(server.calls).toEqual(['connect /postgres', 'force drop cla_test_abc123', 'end', `exit ${code}`]);
+    expect(lines.err).toEqual([`soak: ${signal}: dropping the database cla_test_abc123`]);
+  },
+);
+
+test('a signal while the database is being made waits for it, then drops it', async () => {
+  const made = Promise.withResolvers<undefined>();
+  const server = fakeServer({ creating: made.promise });
+  const opened = openPostgresDatabase(ENV, io().io, server.deps);
+  await vi.waitFor(() => {
+    expect(server.calls).toContain('create cla_test_abc123 env');
+  });
+  server.events.emit('SIGTERM');
+  await new Promise(setImmediate);
+  expect(server.calls.join()).not.toContain('force drop');
+  made.resolve(undefined);
+  await vi.waitFor(() => {
+    expect(server.exit).toHaveBeenCalledWith(143);
+  });
+  expect(server.calls.indexOf('force drop cla_test_abc123')).toBeGreaterThan(server.calls.indexOf('created'));
+  await opened.then((database) => database.drop());
+});
+
+test('a forced drop that the server refuses falls back to the drop of the test runs', async () => {
+  const server = fakeServer({ failing: ['force'] });
+  await openPostgresDatabase(ENV, io().io, server.deps);
+  server.events.emit('SIGINT');
+  await vi.waitFor(() => {
+    expect(server.exit).toHaveBeenCalledWith(130);
+  });
+  expect(server.calls.slice(-4)).toEqual([...REMOVAL, 'exit 130']);
+});
+
+test('once the database is removed, a signal is left to end the process as ever', async () => {
+  const server = fakeServer();
+  const database = await openPostgresDatabase(ENV, io().io, server.deps);
+  expect(server.listeners()).toBe(4);
+  await database.drop();
+  expect(server.listeners()).toBe(0);
 });
 
 test('the real server housekeeping is that of the test runs, with a new name every time', () => {
