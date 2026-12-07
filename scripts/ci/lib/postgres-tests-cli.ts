@@ -61,6 +61,13 @@ function requireOwnContainer(env: Env): void {
   }
 }
 
+/** Without it the suite would run on PGlite and every real-Postgres test would fail one by one. */
+function requireDatabaseUrl(env: Env): void {
+  if (variable(env, 'DATABASE_URL') === '') {
+    throw new Error('DATABASE_URL is empty');
+  }
+}
+
 const PLANS = new Map<string, (env: Env, files: RealPostgresFiles) => TestRun>([
   ['lan', (_env, { lan }) => ({ args: [...SERVER, ...required(lan)], env: flags({ ci: true }) })],
   [
@@ -94,10 +101,7 @@ export async function runPostgresTestsCli(argv: readonly string[], env: Env, io:
     return 2;
   }
   try {
-    // Without it the suite would run on PGlite and every real-Postgres test would fail one by one.
-    if (variable(env, 'DATABASE_URL') === '') {
-      throw new Error('DATABASE_URL is empty');
-    }
+    requireDatabaseUrl(env);
     const run = plan(env, deps.files());
     return await deps.run(run.command ?? 'yarn', run.args, run.env);
   } catch (error) {
