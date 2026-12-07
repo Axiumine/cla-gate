@@ -2,13 +2,13 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, test } from 'vitest';
 import { pinProblems } from './e2e/pin.ts';
-import { repoText } from './semgrep-rules/test-support.ts';
+import { INTEGRATION_WORKFLOW, repoText } from './semgrep-rules/test-support.ts';
 
 // E20-S06: one Playwright version in three places. A Dependabot bump of the package alone must fail this file until the
 // image of `yarn e2e:update` and the image of the `e2e` CI job are bumped in the same pull request.
 
 const PACKAGE_JSON = repoText('package.json');
-const CI_YAML = repoText('.github/workflows/ci.yml');
+const CI_YAML = repoText(INTEGRATION_WORKFLOW);
 const VERSION = /"@playwright\/test": "(\d+\.\d+\.\d+)"/.exec(PACKAGE_JSON)?.[1] ?? '';
 const DIGEST = /@sha256:[0-9a-f]{64}/.exec(CI_YAML)?.[0] ?? '';
 

@@ -16,7 +16,7 @@ import { createWebhookDeliveries, type WebhookDeliveries } from '../../services/
 import { captureLogs, FakeProcess, freePort } from '../../test-support.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import { migratedRuntimeDatabase, realPostgresRolesOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
 import { runtimeBossOptions } from './boss.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { STOP_GRACE_MS, startJobQueue } from './runtime.ts';
@@ -199,7 +199,7 @@ test('the registry of these tests binds one type, so every other queue has no co
 
 const statesOf = async (w: World, queue: string): Promise<string[]> => (await w.jobs(queue)).map((job) => job.state);
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a slow job finishes before the process exits on SIGTERM, and then its delivery is processed',
   async () => {
     const w = await world();
@@ -234,7 +234,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a job stuck past the grace period is aborted, the exit code is 1, and it runs exactly once after a restart',
   async () => {
     const w = await world();
@@ -282,7 +282,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly('a handler that rejects fails its job and the process goes on with the next one', async () => {
+realPostgresOnly('a handler that rejects fails its job and the process goes on with the next one', async () => {
   const w = await world();
   const attempts: number[] = [];
   await w.enqueue(sync(32_001), 'bad');
@@ -327,7 +327,7 @@ async function withOnlyTheApplicationsListeners(work: () => Promise<void>): Prom
   }
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a promise that nobody waits for and that rejects while the handler runs fails that job, and the process and the other job go on',
   async () => {
     const w = await world();
@@ -367,7 +367,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly('the concurrency is a cap: six waiting jobs run three at a time', async () => {
+realPostgresOnly('the concurrency is a cap: six waiting jobs run three at a time', async () => {
   const w = await world();
   for (let n = 0; n < 6; n += 1) {
     await w.enqueue(sync(32_100 + n), `job-${n}`);
@@ -391,7 +391,7 @@ realPostgresRolesOnly('the concurrency is a cap: six waiting jobs run three at a
   expect(peak).toBe(3);
 });
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a payload that fails its schema is rejected without a retry, never reaches the handler and leaves its delivery open',
   async () => {
     const w = await world();
@@ -415,7 +415,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly('a job type with no handler keeps its jobs while the others are worked', async () => {
+realPostgresOnly('a job type with no handler keeps its jobs while the others are worked', async () => {
   const w = await world();
   await w.enqueue({ type: 'revoke-user-sessions', githubUserId: parseGithubId(77) }, 'revoke');
   await w.enqueue(sync(32_001), 'sync');
@@ -429,7 +429,7 @@ realPostgresRolesOnly('a job type with no handler keeps its jobs while the other
   expect(await statesOf(w, 'revoke-user-sessions')).toEqual(['created']);
 });
 
-realPostgresRolesOnly('the queue is not ready once a queue of the application is gone from the database', async () => {
+realPostgresOnly('the queue is not ready once a queue of the application is gone from the database', async () => {
   const w = await world();
   const queue = await startWorkers(
     w,

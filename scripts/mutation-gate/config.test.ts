@@ -228,7 +228,8 @@ test('the scripts scope mutates the checker entry script and the code caps modul
 test('the Vitest config of the scripts scope holds the scripts project and nothing else', () => {
   expect(vitestStrykerScriptsConfig.test?.projects).toEqual([scriptsProject]);
   expect(scriptsProject).toMatchObject({
-    test: { name: 'scripts', environment: 'node', include: ['scripts/**/*.test.ts'] },
+    // The time limit is the project's own: this config does not read vitest.config.ts.
+    test: { name: 'scripts', environment: 'node', include: ['scripts/**/*.test.ts'], testTimeout: 60_000 },
   });
   expect(vitestStrykerScriptsConfig.test?.coverage).toBeUndefined();
 });

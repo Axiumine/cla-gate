@@ -5,6 +5,7 @@ import path from 'node:path';
 import process from 'node:process';
 import type { Exec, ExecResult } from './exec.ts';
 import type { Io } from './io.ts';
+import type { AdminSession } from './pg-database.ts';
 
 export interface Call {
   readonly file: string;
@@ -40,6 +41,39 @@ export function fakeDocker(entries: readonly (readonly [string, readonly ExecRes
     return Promise.resolve(queue.at(index) ?? ok());
   };
   return { exec, calls };
+}
+
+/** A database error as node-postgres throws one: an Error with the SQLSTATE in `code`. */
+export function sqlError(code: string, message: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+/**
+ * A scripted database session: every statement is recorded; the n-th one fails with `failures[n]` when that is an error,
+ * and otherwise answers the rows `answer` gives for it.
+ */
+export function fakeServer(
+  failures: readonly (Error | undefined)[] = [],
+  answer: (statement: string) => readonly unknown[] = () => [],
+): AdminSession & { readonly statements: string[]; readonly values: unknown[]; readonly ended: () => number } {
+  const statements: string[] = [];
+  const values: unknown[] = [];
+  let ends = 0;
+  return {
+    statements,
+    values,
+    ended: () => ends,
+    query: (text, given) => {
+      statements.push(text);
+      values.push(given);
+      const failure = failures.at(statements.length - 1);
+      return failure === undefined ? Promise.resolve({ rows: answer(text) }) : Promise.reject(failure);
+    },
+    end: () => {
+      ends += 1;
+      return Promise.resolve();
+    },
+  };
 }
 
 /** An `Io` that records what was printed. */

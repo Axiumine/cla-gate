@@ -12,7 +12,7 @@ import { ROOT, repoText } from './semgrep-rules/test-support.ts';
 // E20-S09: the CI contract, applied to this repository. The rules live in scripts/ci-contract/ and have their own tests with
 // hostile inputs; this file only proves that the real workflows, package.json, dependabot.yml and the required-check list in
 // CLAUDE.md meet them, so a pull request that breaks one fails here. The required checks are looked up in every workflow
-// file: `static`, `coverage` and `qodana` are jobs of ci.yml, `codeql` is the aggregator job of codeql.yml.
+// file: each stage has its own (scripts/ci/ci-stages.test.ts says which check is required of which branch).
 
 const WORKFLOWS = '.github/workflows';
 // eslint-disable-next-line security/detect-non-literal-fs-filename -- fixed directory of this repository

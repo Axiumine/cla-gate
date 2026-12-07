@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
-import { containing } from './adapters/db/test-support.ts';
+import { containing, freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { MissingQueuesError } from './adapters/jobs/queue-check.ts';
 import { QueuePolicyError } from './adapters/jobs/queue-policy.ts';
 import { type BootOptions, boot } from './boot.ts';
@@ -15,7 +14,7 @@ import { captureLogs, FakeProcess, fakeJobQueue, freePort, UNREACHABLE_DATABASE_
 async function start(createJobQueue: BootOptions['createJobQueue'], env: Record<string, string> = {}) {
   const logs = captureLogs();
   const signals = new FakeProcess();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const destroy = vi.spyOn(db, 'destroy');
   const server = await boot({
     env: {

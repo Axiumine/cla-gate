@@ -4,7 +4,7 @@ import net from 'node:net';
 import process from 'node:process';
 import type { LogFn } from 'pino';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { mockApp } from './adapters/github/test-support.ts';
 import { type BootOptions, boot, type RunningServer } from './boot.ts';
 import { publicKeyFingerprint } from './config/github-key.ts';
@@ -19,7 +19,7 @@ const freshEnv = async (): Promise<Record<string, string>> => ({ ...BASE_ENV, PO
 async function start(given?: Record<string, string>, shutdownTimeoutMs?: number) {
   const env = given ?? (await freshEnv());
   const signals = new FakeProcess();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const createDb = vi.fn<NonNullable<BootOptions['createDb']>>(() => db);
   const server = await boot({
     env,
@@ -150,7 +150,7 @@ test('a port that is taken fails the start, releases the database and sets the e
 
 test('a port that is taken is logged as fatal, with the error that stopped the start', async () => {
   const first = await start();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const fatalCalls: unknown[][] = [];
   const fatal: LogFn = (...args: unknown[]) => {
     fatalCalls.push(args);
@@ -168,7 +168,7 @@ test('a port that is taken is logged as fatal, with the error that stopped the s
 /** Boots on PGlite with `LOG_LEVEL=info`, collecting the log lines. */
 async function startLogging(extra: Record<string, string>) {
   const logs = captureLogs();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const server = await boot({
     env: { ...(await freshEnv()), LOG_LEVEL: 'info', ...extra },
     signals: new FakeProcess(),

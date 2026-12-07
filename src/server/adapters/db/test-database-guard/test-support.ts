@@ -4,6 +4,7 @@
 // The decisions of the global setup that need no server (E19-S10): which database a run was pointed at, whether the guard
 // lets it through, what it says when it does not, and where the throw-away database goes. They live apart from the setup so
 // that the 100% gate covers them on PGlite; `../global-setup.ts` only connects, asks and creates.
+import { z } from 'zod';
 
 /** The variable that lets a run go ahead although `DATABASE_URL` names a database that holds `schema_migrations`. Only `1` counts. */
 export const ALLOW_APP_DATABASE = 'CLA_TEST_ALLOW_APP_DATABASE';
@@ -44,6 +45,26 @@ export function appDatabaseRefusal(database: string): string {
 /** The refusal for the database that was inspected, or `undefined` when the run may go ahead: the database holds no migrations table, or `allowed` is exactly `1`. */
 export function refusalFor(found: Inspection, allowed: string | undefined): string | undefined {
   return found.holds_migrations && allowed !== '1' ? appDatabaseRefusal(found.name) : undefined;
+}
+
+const inspectionSchema = z.object({ name: z.string(), holds_migrations: z.boolean() });
+
+/** What the guard needs of a connection: a node-postgres client satisfies it. */
+export interface Inspectable {
+  readonly query: (text: string) => Promise<{ readonly rows: readonly unknown[] }>;
+}
+
+/**
+ * Throws the refusal when the database `admin` is connected to is an application database and `allowed` does not lift it. A
+ * select without a table always answers one row; should it ever not, the run is refused rather than let through.
+ */
+export async function refuseAppDatabase(admin: Inspectable, allowed: string | undefined): Promise<void> {
+  const { rows } = await admin.query(APP_DATABASE_QUERY);
+  const found = inspectionSchema.safeParse(rows.at(0)).data ?? { name: '', holds_migrations: true };
+  const refusal = refusalFor(found, allowed);
+  if (refusal !== undefined) {
+    throw new Error(refusal);
+  }
 }
 
 /** `url` with its database replaced by `name`: host, credentials and options stay. */

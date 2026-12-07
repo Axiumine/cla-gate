@@ -9,7 +9,7 @@ import { findOnPath, readText, symlink, writeExecutable } from '../ci/lib/test-s
 import { git, makeRepo, tempDir } from '../code-caps/test-support.ts';
 import { ROOT, repoText } from '../semgrep-rules/test-support.ts';
 
-// E20-S02: runs the real pre-commit and pre-push pipelines of lefthook.yml with real Lefthook and real git, and a stub
+// E20-S02: runs the real pre-commit hook and push gate (the `gate` hook) of lefthook.yml with real Lefthook and real git, and a stub
 // `yarn` that records its arguments. The PATH holds only the stub, git and sh: there is no Trivy on it, which is how an
 // operator without Trivy sees the hooks.
 
@@ -33,7 +33,7 @@ function setup(yarnScript = '') {
   return { repo, bin, calls };
 }
 
-function run(hook: 'pre-commit' | 'pre-push', repo: string, bin: string, exclude = '') {
+function run(hook: 'pre-commit' | 'gate', repo: string, bin: string, exclude = '') {
   const env = { PATH: bin, HOME: repo, GIT_CONFIG_GLOBAL: os.devNull, LEFTHOOK_EXCLUDE: exclude };
   return spawnSync(process.execPath, [LEFTHOOK, 'run', hook], { cwd: repo, env, encoding: 'utf8' });
 }
@@ -48,9 +48,9 @@ test('pre-commit runs yarn trivy:secrets, even though there is no Trivy on the P
   expect(result.stdout).not.toContain('trivy (skip)');
 });
 
-test('pre-push runs yarn trivy, even though there is no Trivy on the PATH: the job has no missing-binary skip', () => {
+test('the push gate runs yarn trivy, even though there is no Trivy on the PATH: the job has no missing-binary skip', () => {
   const { repo, bin, calls } = setup();
-  const result = run('pre-push', repo, bin);
+  const result = run('gate', repo, bin);
   expect(result.status).toBe(0);
   expect(calledWith(calls)).toContain('trivy');
   expect(result.stdout).not.toContain('trivy (skip)');
@@ -63,7 +63,7 @@ test('a secret found at commit time stops the commit', () => {
 
 test('a vulnerability, secret or misconfiguration found at push time stops the push', () => {
   const { repo, bin } = setup('[ "$1" = trivy ] && exit 1\nexit 0\n');
-  expect(run('pre-push', repo, bin).status).not.toBe(0);
+  expect(run('gate', repo, bin).status).not.toBe(0);
 });
 
 test('LEFTHOOK_EXCLUDE=trivy,semgrep, the sanctioned offline exception, leaves both trivy jobs out by their name', () => {
@@ -71,17 +71,17 @@ test('LEFTHOOK_EXCLUDE=trivy,semgrep, the sanctioned offline exception, leaves b
   expect(run('pre-commit', commit.repo, commit.bin, 'trivy,semgrep').status).toBe(0);
   expect(calledWith(commit.calls)).not.toContain('trivy:secrets');
   const push = setup();
-  expect(run('pre-push', push.repo, push.bin, 'trivy,semgrep').status).toBe(0);
+  expect(run('gate', push.repo, push.bin, 'trivy,semgrep').status).toBe(0);
   expect(calledWith(push.calls)).not.toContain('trivy');
   expect(calledWith(push.calls)).toContain('lint:eslint');
 });
 
-test('the dev-dependency pass and the secret-only script are not part of pre-push, and yarn trivy is not part of pre-commit', () => {
+test('the dev-dependency pass and the secret-only script are not part of the push gate, and yarn trivy is not part of pre-commit', () => {
   const commit = setup();
   run('pre-commit', commit.repo, commit.bin);
   expect(calledWith(commit.calls)).not.toContain('trivy');
   const push = setup();
-  run('pre-push', push.repo, push.bin);
+  run('gate', push.repo, push.bin);
   expect(calledWith(push.calls)).not.toContain('trivy:dev');
   expect(calledWith(push.calls)).not.toContain('trivy:secrets');
 });

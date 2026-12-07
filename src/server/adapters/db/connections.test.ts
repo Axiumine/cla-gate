@@ -30,6 +30,16 @@ test('the throw-away database URL is handed through, and its absence is explaine
   );
 });
 
+// A test that connects by the run's URL shares that database with every worker: it must not run in the parallel run.
+test('with a database per worker the URL of the run is refused', () => {
+  const url = 'postgres://a/b';
+  expect(() => requireTestDatabaseUrl(url, { CLA_PG_PER_WORKER: '1' })).toThrow(
+    'this test uses the database of the run itself, which the workers of a CLA_PG_PER_WORKER=1 run share',
+  );
+  expect(requireTestDatabaseUrl(url, { CLA_PG_PER_WORKER: '0' })).toBe(url);
+  expect(requireTestDatabaseUrl(url, {})).toBe(url);
+});
+
 test('withConnections opens connections on a real server and refuses to on PGlite', () => {
   const open = () => withConnections(2);
   if (realPostgres) {

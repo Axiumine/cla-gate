@@ -4,7 +4,7 @@ import { sql } from 'kysely';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
 import { captureLogs } from '../../test-support.ts';
-import { openPgliteDatabase } from '../db/pglite.ts';
+import { freshPgliteDatabase } from '../db/test-support.ts';
 import { createLogger, REDACT_PATHS } from './logger.ts';
 
 /** The matchers are typed `any`; as `unknown` they can sit in an object literal. */
@@ -185,7 +185,7 @@ test('the error serializer keeps the class, message, code and stack but not the 
 });
 
 test('a database error is logged by code and names, never by message, detail or stack header', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { log, logs } = logger();
   const bad = 'jane.doe@example.com\n    at (victim@example.test)';
   const error: unknown = await sql`select ${bad}::bigint`.execute(db).catch((caught: unknown) => caught);
@@ -202,7 +202,7 @@ test('a database error is logged by code and names, never by message, detail or 
 });
 
 test('a database error that names a constraint, table and column logs those names', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { log, logs } = logger();
   await sql`create table people (id int primary key, email text not null unique)`.execute(db);
   await sql`insert into people values (1, 'victim@example.test')`.execute(db);
@@ -236,7 +236,7 @@ test.each(['ECONNRESET', 'xxEPIPE', 'EPIPEx', '2350', '235055'])(
 );
 
 test('the stack of a database error keeps its frames on separate lines', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { log, logs } = logger();
   const error: unknown = await sql`select 'not a number'::bigint`.execute(db).catch((caught: unknown) => caught);
   await db.destroy();

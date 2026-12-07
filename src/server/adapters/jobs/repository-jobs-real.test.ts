@@ -23,12 +23,7 @@ import {
 } from '../../services/repository-job-enqueue.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import {
-  migratedRuntimeDatabase,
-  realPostgresRolesOnly,
-  requireTestDatabaseUrl,
-  seedTenant,
-} from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl, seedTenant } from '../db/test-support.ts';
 import { runtimeBossOptions } from './boss.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
@@ -139,7 +134,7 @@ const sweepRepository = (
     }),
   );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the migrate step creates the three queues with their policies, the bounds of the others and job-dead-letter as their dead-letter queue, and the runtime role starts with them',
   async () => {
     const world = await scene();
@@ -162,7 +157,7 @@ async function take(world: Scene, queue: string): Promise<string[]> {
   return jobs.map((job) => job.id);
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a second sweep-repository for one repository is dropped while the first waits, whatever its reason, and is sent once that one runs or is done: the run may have read the policy before the change',
   async () => {
     const world = await scene();
@@ -244,7 +239,7 @@ test('the recorder sees two jobs of one key at once and two keys at once, and no
 
 const work = { localConcurrency: 6, batchSize: 1, pollingIntervalSeconds: POLL_SECONDS } as const;
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'two finalisations of one pull request never overlap, finalisations of other pull requests run in parallel, and none is lost',
   async () => {
     const world = await scene();
@@ -279,7 +274,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'two finalisations of one repository never overlap, and those of other repositories run in parallel',
   async () => {
     const world = await scene();
@@ -314,7 +309,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a policy only holds within one queue: a finalise-check starts while an evaluate-pr of the same pull request is running (found in E07-S02)',
   async () => {
     const world = await scene();
@@ -375,7 +370,7 @@ function policyRegistry(db: Kysely<Database>, reporter: FakeReporter): HandlerRe
   return registry;
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the handlers of the application work all three repository queues: the finalise jobs of a repository that enforces end as skipped, not left waiting (E14-S04)',
   async () => {
     const world = await scene();
@@ -422,7 +417,7 @@ async function enqueueAll(world: Scene, queue: JobQueue): Promise<void> {
   });
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a change of policy over the real queue ends in one evaluation of the open pull request with the trigger policy_change, and rapid edits collapse into one run',
   async () => {
     const world = await scene();

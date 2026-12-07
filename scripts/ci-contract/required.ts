@@ -3,14 +3,13 @@
 import { parseDocument } from 'yaml';
 import { z } from 'zod';
 
-// E20-S09: the jobs that CLAUDE.md names as required status checks. The contract test fails when one of them is missing from
-// the workflow files (ci.yml, codeql.yml), renamed, or made conditional, because GitHub then waits forever for a check that
-// never reports. A required job exists under its exact name, in one of the workflow files (ci.yml holds `static`, `coverage`
-// and `qodana`, codeql.yml holds `codeql`), with no job-level `if:` (a skipped job reports no check). The one `if:` a required
-// job may have is `always()`, and a required job that waits for others (`needs:`) must have it and must read their results: a
-// job that needs another is skipped when that one fails or is cancelled, and a skipped required check counts as passing, so
-// `coverage`, which merges the reports of the `coverage-shard` jobs, would let a failed shard through. `qodana` waits for
-// `coverage` and follows the same rule: it runs always() and its first step fails when `needs.coverage.result` is not success.
+// E20-S09: the jobs that CLAUDE.md names as required status checks, of any branch. The contract test fails when one of them is
+// missing from the workflow files, renamed, or made conditional, because GitHub then waits forever for a check that never
+// reports. A required job exists under its exact name, in one of the workflow files (each stage has its own), with no
+// job-level `if:` (a skipped job reports no check). The one `if:` a required job may have is `always()`, and a required job
+// that waits for others (`needs:`) must have it and must read their results: a job that needs another is skipped when that one
+// fails or is cancelled, and a skipped required check counts as passing, so `coverage`, which merges the reports of the
+// `coverage-shard` jobs, would let a failed shard through. `postgres` and `codeql` close a matrix the same way.
 
 /** The list marker, the indentation and the bold opener in front of the bullet's text. */
 const LEAD = /^[\s*-]+/;

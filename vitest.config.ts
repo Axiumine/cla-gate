@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import process from 'node:process';
 import { defineConfig } from 'vitest/config';
-import { scriptsProject, serverProject, smokeProject, webProject } from './vitest.projects.ts';
+import { filesInParallel, scriptsProject, serverProject, smokeProject, webProject } from './vitest.projects.ts';
 
 // Thresholds are 100% and the exclusion list is fixed (docs/quality-gates.md, Thresholds): never add to it. The entries
 // beyond tests, declarations, e2e and the leak scenarios are test setup files: the Vitest globalSetup file, which runs in
@@ -11,17 +11,15 @@ import { scriptsProject, serverProject, smokeProject, webProject } from './vites
 // entry exempts a directory of them: an entry that matches no file would exempt whatever is put there later.
 // The projects are `scripts`, `server` and `web` (vitest.projects.ts), and `smoke` when SMOKE=1 (E19-S08).
 // With DATABASE_URL set, the server project runs against that Postgres instead of PGlite (see global-setup.ts). One
-// shared database per run means one test file at a time.
-const realPostgres = (process.env['DATABASE_URL'] ?? '') !== '';
+// shared database per run means one test file at a time (filesInParallel).
 // The container smoke test needs Docker and minutes, so it is a project of `yarn smoke` (SMOKE=1) and of nothing else.
 const smoke = process.env['SMOKE'] === '1';
 
 export default defineConfig({
   test: {
-    fileParallelism: !realPostgres,
-    // The tooling tests start real processes (Semgrep, Trivy, ESLint, git, Stryker); on a busy machine that takes longer than
-    // the default 5 s and failed whole pre-push runs without a wrong result. The limit only tells slow from hung. The `server`
-    // project sets its own, and the scripts scope of the mutation gate does not read this file.
+    fileParallelism: filesInParallel(process.env),
+    // For the `web` project: on a busy machine a test takes longer than the default 5 s without a wrong result. The limit
+    // only tells slow from hung. The `scripts` and `server` projects set their own (vitest.projects.ts).
     testTimeout: 60_000,
     projects: [scriptsProject, serverProject, webProject, ...(smoke ? [smokeProject] : [])],
     coverage: {
@@ -36,7 +34,8 @@ export default defineConfig({
         'tests/leaks/**',
       ],
       thresholds: { 100: true },
-      // lcov feeds Qodana (E20-S08): the coverage job uploads coverage/lcov.info as the artifact coverage-lcov.
+      // lcov is the machine-readable report for tools run by hand (a local Qodana run, an editor). No CI job reads it: Qodana
+      // runs on the candidate stage without a coverage input (E20-S08).
       reporter: ['text', 'lcov'],
     },
   },

@@ -4,9 +4,9 @@ import { sql } from 'kysely';
 import { expect, onTestFinished, test } from 'vitest';
 import { loadMigrationFiles } from './migration-files.ts';
 import { migrate } from './migrator.ts';
-import { openPgliteDatabase } from './pglite.ts';
 import {
   asRuntimeRole,
+  freshPgliteDatabase,
   MIGRATIONS_DIRECTORY,
   migratedRuntimeDatabase,
   seedSignature,
@@ -93,7 +93,7 @@ test('the runtime role erases personal data only through erase_signer_pii', asyn
 });
 
 test('migrating without the runtime role present skips the grants and still succeeds', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   onTestFinished(async () => {
     await db.destroy();
   });

@@ -3,7 +3,7 @@
 import { sql } from 'kysely';
 import { expect, test, vi } from 'vitest';
 import { unavailableResponseSchema } from '../shared/health.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { FIXTURE_IDS, webhookFixture } from './adapters/github/webhook-fixture/test-support.ts';
 import { deliveryHeaders, postDelivery, SECRET_CURRENT } from './adapters/http/test-support.ts';
 import { createJobsTable, fakeEnqueuer, jobCount } from './services/jobs-fixture/test-support.ts';
@@ -57,7 +57,7 @@ test('/readyz is 503 when the queue cannot say, or does not answer in time', asy
 test('/readyz logs both reasons when the database and the queue are down', async () => {
   const queue = fakeJobQueue();
   queue.ready = false;
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { app, logs } = await testApp({ db, jobQueue: queue });
   await db.destroy();
   expect((await app.inject('/readyz')).statusCode).toBe(503);

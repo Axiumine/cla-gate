@@ -55,6 +55,7 @@ test.each([
   'types',
   'package.json',
   'yarn.lock',
+  '.yarn',
   'LICENSE',
   'tsconfig.json',
   'vite.config.ts',

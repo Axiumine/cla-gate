@@ -191,28 +191,37 @@ test.each([['1'], ['15'], ['0.5'], ['60']])('R4 accepts timeout-minutes: %s', (m
 // The one job with a longer cap (E20-S04): each shard of the mutation job repeats Stryker's initial run of the whole server
 // suite, up to 240 minutes for the biggest shard on the slowest runner (stryker.config.mjs), plus the mutants. The cap is named
 // by file and job, so nothing else gets it.
+const LONG = '.github/workflows/mutation.yml';
 const OTHER = '.github/workflows/other.yml';
 const timeout = (minutes: string) => `    runs-on: ${SELF}\n    timeout-minutes: ${minutes}`;
 const tooLong = (file: string, id: string, cap: number, found: string) =>
   `${file}: job "${id}": R4 timeout-minutes must be a positive number of at most ${cap}, found ${found}`;
 
-test.each([['61'], ['180'], ['300']])('R4 accepts timeout-minutes: %s for the mutation job of ci.yml', (minutes) => {
-  expect(lines(CI, workflow({ id: 'mutation', job: timeout(minutes) }))).toEqual([]);
-});
+test.each([['61'], ['180'], ['300']])(
+  'R4 accepts timeout-minutes: %s for the mutation job of mutation.yml',
+  (minutes) => {
+    expect(lines(LONG, workflow({ id: 'mutation', job: timeout(minutes) }))).toEqual([]);
+  },
+);
 
 test.each([['301'], ['360'], ['0'], ['-1'], ['"300"']])(
-  'R4 rejects timeout-minutes: %s for the mutation job of ci.yml, at most 300',
+  'R4 rejects timeout-minutes: %s for the mutation job of mutation.yml, at most 300',
   (minutes) => {
-    expect(lines(CI, workflow({ id: 'mutation', job: timeout(minutes) }))).toEqual([
-      tooLong(CI, 'mutation', 300, minutes),
+    expect(lines(LONG, workflow({ id: 'mutation', job: timeout(minutes) }))).toEqual([
+      tooLong(LONG, 'mutation', 300, minutes),
     ]);
   },
 );
 
 test.each([['61'], ['300']])(
-  'R4 holds every other job of ci.yml, and a job named mutation in another file, to 60 even at timeout-minutes: %s',
+  'R4 holds every other job of mutation.yml, and a job named mutation in another file, to 60 even at timeout-minutes: %s',
   (minutes) => {
-    expect(lines(CI, workflow({ id: 'build', job: timeout(minutes) }))).toEqual([tooLong(CI, 'build', 60, minutes)]);
+    expect(lines(LONG, workflow({ id: 'build', job: timeout(minutes) }))).toEqual([
+      tooLong(LONG, 'build', 60, minutes),
+    ]);
+    expect(lines(CI, workflow({ id: 'mutation', job: timeout(minutes) }))).toEqual([
+      tooLong(CI, 'mutation', 60, minutes),
+    ]);
     expect(lines(OTHER, workflow({ id: 'mutation', job: timeout(minutes) }))).toEqual([
       tooLong(OTHER, 'mutation', 60, minutes),
     ]);

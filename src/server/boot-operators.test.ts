@@ -3,11 +3,8 @@
 import { HttpResponse } from 'msw';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { OPERATOR_INSTALLATIONS_PATH } from '../shared/operator.ts';
-import { loadMigrationFiles } from './adapters/db/migration-files.ts';
-import { migrate } from './adapters/db/migrator.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
 import { createSessionStore } from './adapters/db/sessions.ts';
-import { MIGRATIONS_DIRECTORY } from './adapters/db/test-support.ts';
+import { freshPgliteDatabase, migratedPgliteDatabase } from './adapters/db/test-support.ts';
 import { appBody, mockGitHub } from './adapters/github/test-support.ts';
 import { boot } from './boot.ts';
 import { AUTH_ENV } from './config/auth-fixture/test-support.ts';
@@ -36,8 +33,7 @@ async function start(env: Record<string, string> = {}, people: readonly number[]
   const logs = captureLogs();
   const signals = new FakeProcess();
   const clock = new FakeClock(START);
-  const db = await openPgliteDatabase();
-  await migrate(db, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const db = await migratedPgliteDatabase();
   const store = createSessionStore(db, { idleSeconds: 600, absoluteSeconds: 1200 });
   const cookies = new Map<number, string>();
   for (const githubId of people) {
@@ -151,7 +147,7 @@ test.each([
 test('a login in OPERATOR_GITHUB_IDS stops the start before anything is opened, naming the variable', async () => {
   const written: string[] = [];
   const signals = new FakeProcess();
-  const createDb = vi.fn(() => openPgliteDatabase());
+  const createDb = vi.fn(() => freshPgliteDatabase());
   const server = await boot({
     env: { DATABASE_URL: UNREACHABLE_DATABASE_URL, OPERATOR_GITHUB_IDS: 'octocat' },
     signals,

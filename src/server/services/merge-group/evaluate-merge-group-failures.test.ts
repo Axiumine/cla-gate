@@ -54,6 +54,38 @@ test('a failing member is not hidden by a member whose fetch fails: the job fail
   expect(world.reporter.groups).toEqual([]);
 });
 
+// A job that has failed leaves nothing behind: the queue may run it again at once, the shutdown counts it as done, and on a
+// real Postgres the queries of a member that was still being read deadlocked with the schema drop of the next test.
+test('the job does not fail while another pull request of the group is still being read, and nothing runs once it has', async () => {
+  const world = await evaluateWorld();
+  const scene = addGroup(world, [41, 42]);
+  const error = new GitHubUnavailableError('GitHub answered 502');
+  // The read of the first pull request fails; the second is held where it lists its commits, its database reads still to come.
+  world.fake.failNext('getPullRequest', error);
+  const listing = Promise.withResolvers<undefined>();
+  const held = Promise.withResolvers<undefined>();
+  world.fake.beforeNext('listPullRequestCommits', () => {
+    listing.resolve(undefined);
+    return held.promise;
+  });
+  let over = false;
+  const run = runGroup(world, groupJob(scene)).finally(() => {
+    over = true;
+  });
+  const outcome = expect(run).rejects.toBe(error);
+  await listing.promise;
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(over).toBe(false);
+  held.resolve(undefined);
+  await outcome;
+  const done = [...world.timeline];
+  expect(done).toContain('evaluate');
+  expect(done.slice(done.indexOf('gh:listPullRequestCommits'))).toContain('db:select signatures');
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(world.timeline).toEqual(done);
+  expect(world.reporter.groups).toEqual([]);
+});
+
 test('a pull request that moved while its commits were read makes the job fail and be retried, with nothing reported', async () => {
   const world = await evaluateWorld();
   const scene = addGroup(world, [41]);

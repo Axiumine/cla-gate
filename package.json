@@ -45,8 +45,11 @@
     "e2e:update": "docker run --rm --init --ipc=host --network host --user \"$(id -u):$(id -g)\" --volume \"$PWD:/work\" --workdir /work --env E2E_CONTAINER=1 --env HOME=/tmp --env SKIP_YARN_COREPACK_CHECK=1 --env CI --env DATABASE_URL mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 yarn e2e --update-snapshots",
     "leaks": "node tests/leaks/run.ts",
     "leaks:control": "node tests/leaks/control/run.ts",
+    "soak": "node --expose-gc scripts/soak/soak.ts server",
+    "soak:control": "node scripts/soak/soak-control.ts",
     "ci:port": "node scripts/ci/free-port.ts",
     "ci:postgres": "node scripts/ci/postgres.ts",
+    "ci:postgres-tests": "node scripts/ci/postgres-tests.ts",
     "ci:e2e": "node scripts/ci/e2e.ts",
     "ci:caddy": "node scripts/ci/caddy.ts",
     "ci:smoke": "node scripts/ci/smoke.ts",
@@ -55,7 +58,7 @@
     "db:url": "node scripts/dev/db.ts url",
     "db:down": "node scripts/dev/db.ts down",
     "db:migrate": "node scripts/dev/db.ts run owner -- node src/server/migrate.ts",
-    "gate": "lefthook run pre-push --all-files"
+    "gate": "lefthook run gate --all-files"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
@@ -131,5 +134,14 @@
     "vite": "^8.3.8",
     "vitest": "5.1.1",
     "yaml": "^2.9.1"
+  },
+  "resolutions": {
+    "@stryker-mutator/core/minimatch": "^11.0.10",
+    "eslint-plugin-sonarjs/minimatch": "^11.0.10",
+    "get-uri/basic-ftp": "^6.2.4",
+    "node-gyp/tar": "^8.0.2",
+    "type-coverage-core/minimatch": "^11.0.10",
+    "typed-rest-client/qs": "^6.16.1",
+    "node-gyp@npm:latest": "patch:node-gyp@npm%3A13.1.0#~/.yarn/patches/node-gyp-npm-13.1.0-f9d5b0b5a3.patch"
   }
 }

@@ -20,7 +20,7 @@ const { scripts } = packageSchema.parse(JSON.parse(readText(path.join(ROOT, 'pac
 
 const hookJobSchema = z.object({ name: z.string(), run: z.string().optional() });
 const groupSchema = z.object({ name: z.string(), group: z.object({ jobs: z.array(hookJobSchema) }) });
-const lefthookSchema = z.object({ 'pre-push': z.object({ jobs: z.array(z.union([groupSchema, hookJobSchema])) }) });
+const lefthookSchema = z.object({ gate: z.object({ jobs: z.array(z.union([groupSchema, hookJobSchema])) }) });
 const ciSchema = z.object({
   jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ name: z.string(), run: z.string().optional() })) })),
 });
@@ -30,8 +30,8 @@ test('yarn lint:hatches runs the script, and yarn lint runs yarn lint:hatches af
   expect(scripts['lint']).toBe('yarn lint:biome && yarn lint:eslint && yarn lint:hatches');
 });
 
-test('the pre-push hook, and so yarn gate, runs the script in the static-analysis group', () => {
-  const jobs = lefthookSchema.parse(readYaml('lefthook.yml'))['pre-push'].jobs;
+test('the push gate, and so yarn gate and the pre-push hook, runs the script in the static-analysis group', () => {
+  const jobs = lefthookSchema.parse(readYaml('lefthook.yml')).gate.jobs;
   const group = jobs.flatMap((job) => ('group' in job && job.name === 'static-analysis' ? [job.group] : []))[0];
   expect(group?.jobs.find((job) => job.name === 'escape-hatches')?.run).toBe('yarn lint:hatches');
 });

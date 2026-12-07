@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, onTestFinished, test } from 'vitest';
 import { completing, JOBS, runWorld } from '../../services/job-run-fixture/test-support.ts';
-import { openPgliteDatabase } from '../db/pglite.ts';
+import { freshPgliteDatabase } from '../db/test-support.ts';
 import type { WorkerJob } from './boss.ts';
 import { fakeBoss } from './test-support.ts';
 import { Workers } from './workers.ts';
@@ -14,7 +14,7 @@ async function world(deadLetter: boolean) {
   const run = runWorld((registry) => {
     registry.register('sync-installation', completing());
   });
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   onTestFinished(async () => {
     await db.destroy();
   });

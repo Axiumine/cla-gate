@@ -48,11 +48,11 @@ test('a scheduled run of the same commit that passed the shard skips it, and the
   });
 });
 
-test('it asks for the completed scheduled runs of the commit in ci.yml, then for the jobs of a run, with GET and the token only in the header', async () => {
+test('it asks for the completed scheduled runs of the commit in mutation.yml, then for the jobs of a run, with GET and the token only in the header', async () => {
   const { urls, calls } = await decided([runEntry(700)], { 700: PASSED });
   const api = 'https://api.github.com/repos/Axiumine/cla-gate/actions';
   expect(urls).toEqual([
-    `${api}/workflows/ci.yml/runs?head_sha=${COMMIT}&event=schedule&status=completed&per_page=100&page=1`,
+    `${api}/workflows/mutation.yml/runs?head_sha=${COMMIT}&event=schedule&status=completed&per_page=100&page=1`,
     `${api}/runs/700/jobs?per_page=100&page=1`,
   ]);
   for (const call of calls) {
@@ -82,7 +82,7 @@ test('the API root may have a path and a trailing slash, as on a GitHub Enterpri
     skipEnv({ GITHUB_API_URL: 'https://ghe.example.com/api/v3/' }),
   );
   expect(urls[0]).toMatch(
-    /^https:\/\/ghe\.example\.com\/api\/v3\/repos\/Axiumine\/cla-gate\/actions\/workflows\/ci\.yml\/runs\?/,
+    /^https:\/\/ghe\.example\.com\/api\/v3\/repos\/Axiumine\/cla-gate\/actions\/workflows\/mutation\.yml\/runs\?/,
   );
   expect(urls[1]).toBe(
     'https://ghe.example.com/api/v3/repos/Axiumine/cla-gate/actions/runs/700/jobs?per_page=100&page=1',

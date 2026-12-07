@@ -8,7 +8,7 @@ import { parseGithubId } from '../../../shared/github-id.ts';
 import type { Job } from '../../domain/jobs.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import { migratedRuntimeDatabase, realPostgresRolesOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
 import { runtimeBossOptions } from './boss.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
@@ -216,7 +216,7 @@ async function interleavings(seeds: readonly number[]): Promise<void> {
 
 for (let first = 0; first < SEEDS; first += SEEDS_PER_TEST) {
   const seeds = Array.from({ length: SEEDS_PER_TEST }, (_unused, offset) => first + offset);
-  realPostgresRolesOnly(
+  realPostgresOnly(
     `P2: no send is lost in ${SEEDS_PER_TEST} random interleavings of sends, starts, completions and failures (seeds ${first} to ${first + SEEDS_PER_TEST - 1})`,
     () => interleavings(seeds),
   );

@@ -23,7 +23,6 @@ const workflowSchema = z.strictObject({
   on: z.strictObject({
     push: z.strictObject({ branches: z.array(z.string()) }),
     branch_protection_rule: z.null(),
-    schedule: z.array(z.strictObject({ cron: z.string() })),
   }),
   permissions: z.record(z.string(), z.string()),
   concurrency: z.strictObject({ group: z.string(), 'cancel-in-progress': z.boolean() }),
@@ -41,10 +40,9 @@ const workflowSchema = z.strictObject({
 const workflow = workflowSchema.parse(yamlOf(FILE));
 const { scorecard } = workflow.jobs;
 
-test('it runs on pushes to main, branch protection changes and a weekly schedule, never on pull requests', () => {
+// The strict schema above has no `schedule` and no `pull_request` key, so either one would fail to parse.
+test('it runs on pushes to main and branch protection changes, never on a schedule or on pull requests', () => {
   expect(workflow.on.push.branches).toEqual(['main']);
-  expect(workflow.on.schedule).toHaveLength(1);
-  expect(workflow.on.schedule[0]?.cron).toMatch(/^\d{1,2} \d{1,2} \* \* [0-6]$/);
 });
 
 test('the workflow level only reads, and the job adds nothing but the OIDC token that signs the result', () => {

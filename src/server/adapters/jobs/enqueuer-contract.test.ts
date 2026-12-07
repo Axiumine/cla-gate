@@ -6,7 +6,7 @@ import { expect, inject, onTestFinished, test } from 'vitest';
 import { CONTRACT_CASES, type JobsWorld } from '../../services/jobs-contract/test-support.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import { migratedRuntimeDatabase, realPostgresRolesOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl } from '../db/test-support.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
 
@@ -66,7 +66,7 @@ test('the contract cases have distinct names, so each is registered as a test of
 });
 
 for (const [name, run] of CONTRACT_CASES) {
-  realPostgresRolesOnly(`the pg-boss enqueuer: ${name}`, async () => {
+  realPostgresOnly(`the pg-boss enqueuer: ${name}`, async () => {
     await run(await realWorld());
   });
 }

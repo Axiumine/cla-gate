@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 
 // The shards of the mutation gate (E20-S04, E20-S05), defined here and nowhere else: stryker.config.mjs imports this module,
-// scripts/mutation-gate/mutate.ts runs them, the `mutation` job of ci.yml lists them (a test compares the two), and the
+// scripts/mutation-gate/mutate.ts runs them, the `mutation` job of mutation.yml lists them (a test compares the two), and the
 // numbers in docs/quality-gates.md come from them.
 //
 // Why shards: one cold run of the server and shared code (19706 mutants on 2026-11-06, 3807 on 2026-11-02, before the webhook

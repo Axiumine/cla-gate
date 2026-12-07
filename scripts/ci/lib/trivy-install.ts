@@ -10,8 +10,8 @@ import type { Io } from './io.ts';
 import type { TrivyInstallDeps } from './trivy-install-deps.ts';
 import { type Plan, planOf } from './trivy-install-plan.ts';
 
-// The `trivy` job of .github/workflows/ci.yml installs Trivy with this module (E20-S02). The release is fetched straight
-// from GitHub, and what is unpacked is only what matches the SHA-256 that ci.yml spells out, so a changed or swapped
+// The `trivy` job of .github/workflows/candidate.yml installs Trivy with this module (E20-S02). The release is fetched straight
+// from GitHub, and what is unpacked is only what matches the SHA-256 that candidate.yml spells out, so a changed or swapped
 // archive stops the job and no download from any other host is involved. A test keeps the version equal to mise.toml's.
 
 /** HTTPS only, also across redirects (the release asset is served from another GitHub host), three retries for a flaky network. */

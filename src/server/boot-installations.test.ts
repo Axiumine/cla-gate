@@ -3,10 +3,7 @@
 import { EventEmitter } from 'node:events';
 import { HttpResponse } from 'msw';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { loadMigrationFiles } from './adapters/db/migration-files.ts';
-import { migrate } from './adapters/db/migrator.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
-import { MIGRATIONS_DIRECTORY } from './adapters/db/test-support.ts';
+import { migratedPgliteDatabase } from './adapters/db/test-support.ts';
 import { appBody, hourlyTokens, mockGitHub, START } from './adapters/github/test-support.ts';
 import { type BootOptions, boot } from './boot.ts';
 import { testGitHubKey } from './config/test-support.ts';
@@ -26,8 +23,7 @@ class FakeProcess extends EventEmitter {
 const key = testGitHubKey();
 
 async function migratedDatabase() {
-  const db = await openPgliteDatabase();
-  await migrate(db, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const db = await migratedPgliteDatabase();
   return db;
 }
 

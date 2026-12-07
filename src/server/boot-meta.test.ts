@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, onTestFinished, test } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { mockApp } from './adapters/github/test-support.ts';
 import { boot } from './boot.ts';
 import { testRsaKey } from './config/test-support.ts';
@@ -10,7 +10,7 @@ import { FakeProcess, freePort, startFakeJobQueue, UNREACHABLE_DATABASE_URL } fr
 // E17-S09: the install address of GET /api/meta comes from the App slug that the start-up self-check verified (E05-S02).
 
 async function start(env: Record<string, string>) {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const server = await boot({
     env: {
       DATABASE_URL: UNREACHABLE_DATABASE_URL,

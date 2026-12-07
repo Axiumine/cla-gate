@@ -12,12 +12,14 @@ ARG NODE_VERSION=26.13.0
 FROM node:${NODE_VERSION}-trixie-slim@sha256:e4db4c914bf8ad241bd24804fc25d272d89bad97e68cdc8a1414862790a02c39 AS base
 WORKDIR /app
 
-# Dependencies: the layers below depend on package.json, yarn.lock and .yarnrc.yml and on nothing else, so a source change
-# does not reinstall packages. A Docker build context has no .git, so the lefthook postinstall has nothing to install.
+# Dependencies: the layers below depend on package.json, yarn.lock, .yarnrc.yml and the Yarn patches the lockfile names
+# (.yarn/patches) and on nothing else, so a source change does not reinstall packages. A Docker build context has no .git,
+# so the lefthook postinstall has nothing to install.
 FROM base AS deps
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN npm install -g corepack@0.36.0 && corepack enable
 COPY package.json yarn.lock .yarnrc.yml ./
+COPY .yarn/patches ./.yarn/patches
 RUN yarn install --immutable --mode=skip-build
 
 # The single-page app (dist/web) and the server (dist/server).

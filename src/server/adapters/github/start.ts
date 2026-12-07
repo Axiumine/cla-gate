@@ -55,6 +55,8 @@ export interface GitHubStartOptions {
   readonly timeoutMs?: number;
   /** Which installations get a token (E05-S03, E05-S07). Without one the token provider refuses every installation. */
   readonly gate?: InstallationGate;
+  /** How the rate limiter waits (the spacing of writes, a limit of GitHub); defaults to a timer. */
+  readonly sleep?: ((milliseconds: number) => Promise<void>) | undefined;
 }
 
 /**
@@ -75,7 +77,7 @@ export async function startGitHubApp(options: GitHubStartOptions): Promise<GitHu
   const keys: KeyList = previousPrivateKey === undefined ? [privateKey] : [privateKey, previousPrivateKey];
   const auth = new AppAuth({ appId, keys, clock: options.clock, logger });
   const timeouts = timeoutsOf(options.timeoutMs);
-  const limiter = new RateLimiter({ clock: options.clock, logger });
+  const limiter = new RateLimiter({ clock: options.clock, logger, sleep: options.sleep });
   // What the identity check and the token provider both need to send a request through the rate limiter.
   const http = { fetch: options.fetch, timeoutMs: timeouts.app, clock: options.clock, limiter, logger };
   const identity = new AppIdentityCheck({ auth, appId, ...http });
@@ -109,6 +111,8 @@ export interface BootGitHubOptions {
   readonly fetch?: typeof fetch | undefined;
   /** Which installations get a token (E05-S07): the boot passes a gate that is bound to the stored installations later. */
   readonly gate: InstallationGate;
+  /** See {@link GitHubStartOptions.sleep}. */
+  readonly sleep?: ((milliseconds: number) => Promise<void>) | undefined;
 }
 
 /**
@@ -127,6 +131,7 @@ export async function startGitHubOrLog(
       clock: options.clock ?? systemClock,
       fetch: options.fetch ?? fetch,
       gate: options.gate,
+      sleep: options.sleep,
     });
     return { app };
   } catch (error) {

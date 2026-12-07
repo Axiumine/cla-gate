@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import type { Kysely } from 'kysely';
 import { afterAll, expect, onTestFinished, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
 import type { Database } from './adapters/db/schema.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { createLogger } from './adapters/http/logger.ts';
 import { boot } from './boot.ts';
 import { checkDatabase } from './boot-database.ts';
@@ -15,7 +15,7 @@ import { captureLogs, FakeProcess, freePort, startFakeJobQueue, UNREACHABLE_DATA
 const LINE = 'database: cannot connect (ECONNREFUSED); check DATABASE_URL and that the database is up';
 
 /** One database for the tests that only check it; the ones that start a server or close it open their own. */
-const shared = await openPgliteDatabase();
+const shared = await freshPgliteDatabase();
 afterAll(async () => {
   await shared.destroy();
 });
@@ -26,7 +26,7 @@ async function flaky(
   error: unknown,
   own?: 'own',
 ): Promise<{ db: Kysely<Database>; queries: () => number }> {
-  const db = own === undefined ? shared : await openPgliteDatabase();
+  const db = own === undefined ? shared : await freshPgliteDatabase();
   const getExecutor = db.getExecutor.bind(db);
   let queries = 0;
   const spy = vi.spyOn(db, 'getExecutor').mockImplementation(() => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, onTestFinished, test } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { INDEX_HTML, webFixture } from './adapters/http/spa-fixture/test-support.ts';
 import { boot } from './boot.ts';
 import { FakeProcess, freePort, startFakeJobQueue, UNREACHABLE_DATABASE_URL } from './test-support.ts';
@@ -18,7 +18,7 @@ async function start(env: Record<string, string>) {
       ...env,
     },
     signals: new FakeProcess(),
-    createDb: () => openPgliteDatabase(),
+    createDb: () => freshPgliteDatabase(),
     createJobQueue: startFakeJobQueue,
   });
   onTestFinished(async () => {

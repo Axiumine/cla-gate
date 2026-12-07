@@ -1,20 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import process from 'node:process';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { afterEach, inject, vi } from 'vitest';
 import { typeParser } from '../pg.ts';
+import { isPerWorker } from '../run-database/test-support.ts';
 import type { Database } from '../schema.ts';
 
 // Independent connections to the throw-away database of a real-Postgres run, for tests of races and lock waits (E20-S03).
 // `../test-support.ts` re-exports everything here: a test imports from that file and nothing else.
 
 const NO_DATABASE_URL = 'withConnections needs a real Postgres server: mark the test with realPostgresOnly';
+const SHARED_BY_WORKERS =
+  'this test uses the database of the run itself, which the workers of a CLA_PG_PER_WORKER=1 run share: run it without';
 
-/** The URL of the throw-away `cla_test_<hex>` database of this run, or a message that says why there is none. */
-export function requireTestDatabaseUrl(url: string | undefined): string {
+/**
+ * The URL of the throw-away database of this run, or a message that says why there is none. With a database per worker it
+ * is refused: a test that connects by this URL belongs to the files that run one at a time (scripts/ci/lib/real-postgres-files.ts).
+ */
+export function requireTestDatabaseUrl(
+  url: string | undefined,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
   if (url === undefined) {
     throw new Error(NO_DATABASE_URL);
+  }
+  if (isPerWorker(env)) {
+    throw new Error(SHARED_BY_WORKERS);
   }
   return url;
 }
@@ -125,11 +138,15 @@ export async function backendPid(db: Kysely<Database>): Promise<number> {
   return pid;
 }
 
-/** The backends that wait for a lock right now: the `pg_locks` rows that are not granted. */
+/**
+ * The backends of this database that wait for a lock right now: the `pg_locks` rows that are not granted, of backends that
+ * hold or await a lock in this database (a wait for a transaction names no database). Other databases of a shared server
+ * do not count.
+ */
 export async function blockedBackends(observer: Kysely<Database>): Promise<number[]> {
-  const waiting = sql<
-    number[]
-  >`coalesce((select array_agg(distinct pid order by pid) from pg_locks where not granted), '{}')`;
+  const waiting = sql<number[]>`coalesce((select array_agg(distinct pid order by pid) from pg_locks where not granted
+    and pid in (select pid from pg_locks where database = (select oid from pg_database where datname = current_database()))
+  ), '{}')`;
   const { pids } = await observer.selectNoFrom(waiting.as('pids')).executeTakeFirstOrThrow();
   return pids;
 }

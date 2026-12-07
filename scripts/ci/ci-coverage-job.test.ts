@@ -7,6 +7,7 @@ import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { makeRepo, tempDir } from '../code-caps/test-support.ts';
+import { CI_WORKFLOWS, repoText } from '../semgrep-rules/test-support.ts';
 import { expression, findOnPath, readText } from './lib/test-support.ts';
 
 // The required check `coverage` is a merge job. The whole suite under V8 coverage did not fit the 45 minutes the single job had
@@ -65,7 +66,6 @@ const DOWNLOAD = 'Download the blob reports of the shards';
 const REQUIRE_BLOBS = 'Require the blob of every shard';
 const RESTORE = 'Put the workspace path back into the blobs';
 const MERGE = 'Merge the shard reports and enforce 100% coverage';
-const UPLOAD_LCOV = 'Upload the lcov report for Qodana';
 
 /** Runs a step's script the way the runner does (`bash -eo pipefail`), in `cwd`, and returns the exit code and the output. */
 function bash(script: string, cwd: string, env: Readonly<Record<string, string>>) {
@@ -169,15 +169,8 @@ test('the merge applies the thresholds of vitest.config.ts to the merged blobs a
   expect(run.if).toBeUndefined();
   const everything = merge.steps.map((each) => each.run ?? '').join('\n');
   expect(everything).not.toMatch(/thresholds|--coverage\.(include|exclude)|passWithNoTests|\|\|\s*true/);
-  // The report that Qodana reads is the merged one, uploaded last, under the name and with the layout it always had.
-  expect(mergeNames.indexOf(MERGE)).toBe(mergeNames.length - 2);
-  expect(mergeNames.at(-1)).toBe(UPLOAD_LCOV);
-  expect(stepOf(merge, UPLOAD_LCOV).with).toEqual({
-    name: 'coverage-lcov',
-    path: 'coverage/lcov.info',
-    'retention-days': 7,
-    'if-no-files-found': 'error',
-  });
+  // The merge is the last step: no job of any stage reads the report of this one, so nothing is uploaded after it.
+  expect(mergeNames.indexOf(MERGE)).toBe(mergeNames.length - 1);
 });
 
 test('the blobs of the shards are downloaded into one directory, and only those artifacts', () => {
@@ -296,7 +289,7 @@ test.each([
   expect(readText(path.join(dir, BLOBS, 'blob-1-4.json'))).toBe('[]');
 });
 
-test('only the coverage legs upload blobs and only the coverage job downloads them, and nothing else downloads the lcov report but qodana', () => {
+test('only the coverage legs upload blobs and only the coverage job downloads them, and no job of any stage handles an lcov report', () => {
   const uses = (kind: string) =>
     [...jobs]
       .filter(([, job]) => JSON.stringify(job).includes(`actions/${kind}-artifact@`))
@@ -307,11 +300,8 @@ test('only the coverage legs upload blobs and only the coverage job downloads th
     .map(([id]) => id)
     .toSorted((a, b) => a.localeCompare(b));
   expect(blobUsers).toEqual(['coverage', 'coverage-shard']);
-  expect(uses('download')).toEqual(['coverage', 'qodana']);
-  expect(uses('upload')).toEqual(expect.arrayContaining(['coverage', 'coverage-shard']));
-  const lcovUsers = [...jobs]
-    .filter(([, job]) => JSON.stringify(job).includes('coverage-lcov'))
-    .map(([id]) => id)
-    .toSorted((a, b) => a.localeCompare(b));
-  expect(lcovUsers).toEqual(['coverage', 'qodana']);
+  expect(uses('download')).toEqual(['coverage']);
+  expect(uses('upload')).toEqual(['coverage-shard']);
+  // Qodana runs on the candidate stage without a coverage input: nothing uploads the report and nothing waits for it.
+  expect(CI_WORKFLOWS.filter((file) => /coverage-lcov|lcov\.info/.test(repoText(file)))).toEqual([]);
 });

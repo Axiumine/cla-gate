@@ -12,6 +12,7 @@ afterEach(() => {
   process.exitCode = undefined;
   vi.doUnmock('./lib/free-port-cli.ts');
   vi.doUnmock('./lib/postgres-cli.ts');
+  vi.doUnmock('./lib/postgres-tests-cli.ts');
   vi.doUnmock('./lib/e2e-cli.ts');
   vi.doUnmock('./lib/caddy-cli.ts');
   vi.doUnmock('../smoke/cli.ts');
@@ -24,6 +25,7 @@ afterEach(() => {
 const ENTRIES: ReadonlyMap<string, () => Promise<unknown>> = new Map([
   ['free-port.ts', () => import('./free-port.ts')],
   ['postgres.ts', () => import('./postgres.ts')],
+  ['postgres-tests.ts', () => import('./postgres-tests.ts')],
   ['e2e.ts', () => import('./e2e.ts')],
   ['caddy.ts', () => import('./caddy.ts')],
   ['smoke.ts', () => import('./smoke.ts')],
@@ -69,6 +71,15 @@ test('postgres hands its arguments, the environment, the streams and the real de
   const { systemDeps } = await import('./lib/postgres-deps.ts');
   expect(runPostgresCli).toHaveBeenCalledExactlyOnceWith(['stop'], process.env, stdIo, systemDeps);
   expect(process.exitCode).toBe(2);
+});
+
+test('postgres-tests hands its arguments, the environment, the streams and the real dependencies to the CLI', async () => {
+  const runPostgresTestsCli = vi.fn(() => Promise.resolve(6));
+  vi.doMock('./lib/postgres-tests-cli.ts', () => ({ runPostgresTestsCli }));
+  const stdIo = await runEntry('postgres-tests.ts', ['parity']);
+  const { systemDeps } = await import('./lib/postgres-tests-deps.ts');
+  expect(runPostgresTestsCli).toHaveBeenCalledExactlyOnceWith(['parity'], process.env, stdIo, systemDeps);
+  expect(process.exitCode).toBe(6);
 });
 
 test('e2e hands its arguments, the environment, the streams and the real dependencies to the CLI', async () => {

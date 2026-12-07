@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { EventEmitter } from 'node:events';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { mockApp } from './adapters/github/test-support.ts';
 import { type BootOptions, boot } from './boot.ts';
 import { evaluationWiring } from './boot-evaluation.ts';
@@ -76,7 +76,7 @@ class FakeProcess extends EventEmitter {
 
 /** Boots on PGlite, with the signing key GitHub accepts when one is given, and returns what the queue was started with. */
 async function bootWith(env: Record<string, string>, signer?: ReturnType<typeof testGitHubKey>) {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const createJobQueue = vi.fn<NonNullable<BootOptions['createJobQueue']>>(startFakeJobQueue);
   if (signer !== undefined) {
     mockApp([signer.publicKey]);

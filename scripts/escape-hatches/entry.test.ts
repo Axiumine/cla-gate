@@ -3,6 +3,7 @@
 import path from 'node:path';
 import process from 'node:process';
 import { afterEach, expect, test, vi } from 'vitest';
+import { sourceTree } from '../../src/server/source-tree/test-support.ts';
 import { makeRepo, tempDir } from '../code-caps/test-support.ts';
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..');
@@ -57,6 +58,8 @@ test('the entry script exits 1 on an unjustified escape hatch', async () => {
 // runs the real entry script on real, tracked sources: the tool's own directory. A scan of the whole repository here took 64
 // seconds on the slowest shared runner (2026-11-06, 2 900 files) and grows with every epic, so it did not tell a slow run
 // from a wrong one; the default five seconds is no limit that means anything for a scan of one directory either.
+// The directory is the one of the repository also in a Stryker run (sourceTree): git ignores the sandbox, so it lists no
+// source there, and the entry script that runs is the sandbox's own.
 const TOOL_DIRECTORY_SCAN_TIMEOUT_MS = 60_000;
 
 test(
@@ -64,7 +67,7 @@ test(
   async () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    await runEntry(['--root', path.join(REPOSITORY, 'scripts/escape-hatches')]);
+    await runEntry(['--root', path.join(sourceTree(REPOSITORY), 'scripts/escape-hatches')]);
     expect(stderr.mock.calls.join('')).toBe('');
     expect(stdout.mock.calls.join('')).toMatch(/^escape hatches ok \((?:[1-9]\d*) source file\(s\)\)\n$/);
     expect(process.exitCode).toBe(0);

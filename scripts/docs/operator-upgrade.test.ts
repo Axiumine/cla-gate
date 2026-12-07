@@ -47,9 +47,12 @@ test('the rebuild is the install command with --build, and compose runs migrate 
   expect(upgrade).toMatch(/runs `migrate` to completion, and only then re-creates `app`/);
 });
 
-test('releases are tags named v<version>, which is what the pipeline treats as a release', () => {
-  expect(readText(path.join(ROOT, '.github/workflows/ci.yml'))).toContain('tags: ["v*"]');
+test('releases are tags named v<version>, and a tag starts the mutation gate only: a release is a commit that main already has', () => {
   expect(upgrade).toContain('tags named `v<version>`');
+  for (const workflow of ['ci.yml', 'integration.yml', 'candidate.yml']) {
+    expect(readText(path.join(ROOT, '.github/workflows', workflow)), workflow).not.toMatch(/^ *tags:/m);
+  }
+  expect(readText(path.join(ROOT, '.github/workflows/mutation.yml'))).toMatch(/^ *tags: \["v\*"\]$/m);
 });
 
 test('the checks after the upgrade read what the server answers: ready, and the commit of the checkout', () => {

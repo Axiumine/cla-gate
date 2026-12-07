@@ -6,11 +6,12 @@ import type { Env } from './env.ts';
 import { sinkFor } from './env-sink.ts';
 import { reportLines } from './errors.ts';
 import type { Io } from './io.ts';
+import { prepareLan } from './lan-postgres.ts';
 import { startPostgres, stopPostgres } from './postgres-container.ts';
 import type { CliDeps } from './postgres-deps.ts';
 import { POSTGRES_OWNER } from './postgres-run.ts';
 
-const USAGE = 'usage: ci-postgres <start|stop>';
+const USAGE = 'usage: ci-postgres <start|stop|lan>';
 
 /**
  * `cla-pg-<run id>-<attempt>-<random>`: unique per run and attempt, see {@link ownedName}.
@@ -42,15 +43,27 @@ async function stop(env: Env, io: Io, deps: CliDeps): Promise<number> {
   return 0;
 }
 
-/** Exit code: 0 ok, 1 failure, 2 usage. `start` and `stop` are the only commands. */
+async function lan(env: Env, io: Io, deps: CliDeps): Promise<number> {
+  await prepareLan(env, io, deps);
+  return 0;
+}
+
+const COMMANDS = new Map([
+  ['start', start],
+  ['stop', stop],
+  ['lan', lan],
+]);
+
+/** Exit code: 0 ok, 1 failure, 2 usage. `start`, `stop` and `lan` are the only commands. */
 export async function runPostgresCli(argv: readonly string[], env: Env, io: Io, deps: CliDeps): Promise<number> {
-  const command = argv.length === 1 ? argv[0] : undefined;
-  if (command !== 'start' && command !== 'stop') {
+  const [command = ''] = argv;
+  const action = argv.length === 1 ? COMMANDS.get(command) : undefined;
+  if (action === undefined) {
     io.err(USAGE);
     return 2;
   }
   try {
-    return await (command === 'start' ? start(env, io, deps) : stop(env, io, deps));
+    return await action(env, io, deps);
   } catch (error) {
     reportLines('ci-postgres', command, error).forEach((line) => {
       io.err(line);

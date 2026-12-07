@@ -2,8 +2,8 @@
 # Copyright (C) 2026 Giovanni Manzoni
 #
 # Git hooks (Lefthook v2). Installed by the root `postinstall` script (Yarn Berry never runs `prepare`).
-# docs/toolchain.md (Hook pipeline) has the hook pipeline table. Hooks are bypassable, so .github/workflows/ci.yml
-# repeats every check and is the authority. `yarn gate` runs the pre-push pipeline over the whole repo.
+# docs/toolchain.md (Hook pipeline) has the hook pipeline table. Hooks are bypassable, so the workflows in
+# .github/workflows repeat every check and are the authority. `yarn gate` runs the `gate` hook below over the whole repo.
 #
 # Order is cheap and deterministic first, expensive last; `piped: true` stops at the first failing step.
 # `parallel` and `piped` cannot be combined on one level, hence the nested `group` for the independent checks.
@@ -40,7 +40,19 @@ pre-commit:
           - name: trivy
             run: yarn trivy:secrets
 
+# The push gate runs on every push except a promotion, a fast-forward of testing or main to a commit that origin/dev already
+# has: scripts/dev/pre-push.ts reads the refs git writes on standard input and runs `yarn gate` for everything else. Do not
+# run this hook by hand, it waits for that input on the terminal: `yarn gate` is the manual command.
 pre-push:
+  follow: true
+  jobs:
+    - name: gate-unless-promotion
+      run: node scripts/dev/pre-push.ts
+      use_stdin: true
+
+# The push gate, a hook of its own so that `yarn gate` never reads standard input. Git knows no hook of this name, so
+# `lefthook install` writes no file for it.
+gate:
   piped: true
   jobs:
     - name: biome
