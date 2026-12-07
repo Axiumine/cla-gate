@@ -370,6 +370,7 @@ Items marked (planned) do not exist yet.
 ├── vite.config.ts                                                             the SPA build and the dev server (src/web is its root)
 ├── Dockerfile                                                                 the image, built from the checkout (E19-S01)
 ├── .nvmrc  mise.toml  .yarnrc.yml  package.json  yarn.lock  .gitattributes
+├── .yarn/patches/               Yarn patches of dependencies, named by `resolutions` in package.json (docs/decisions.md)
 ├── tsconfig.json                solution-style root (files: [])
 ├── tsconfig.base.json  tsconfig.server.json  tsconfig.server.test.json  tsconfig.web.json
 ├── tsconfig.web.build.json
