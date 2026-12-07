@@ -187,6 +187,7 @@ test('the jobs on the shared runners see no secret but the LAN database URL: the
     'coverage',
     'postgres',
     'postgres-parity',
+    'server-soak',
     'semgrep',
     'trivy',
     'mutation',

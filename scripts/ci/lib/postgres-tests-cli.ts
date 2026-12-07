@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 //
-// The three real-Postgres test runs of CI (`yarn ci:postgres-tests lan|roles|parity`): which files each one runs, with
-// which flags, and what it refuses to do. The flags are set here and nowhere else, and each run sets all of them, so that
-// nothing left in the environment of a job can turn the role tests on against a server that others use.
+// The real-Postgres runs of CI (`yarn ci:postgres-tests lan|roles|parity|soak`): the three test runs and the memory soak of
+// the server, what each one runs, with which flags, and what it refuses to do. The flags are set here and nowhere else, and
+// each run sets all of them, so that nothing left in the environment of a job can turn the role tests on against a server
+// that others use.
 import { CI_DATABASES } from './ci-database.ts';
 import type { Env } from './env.ts';
 import { variable } from './env.ts';
@@ -17,12 +18,14 @@ export interface TestsDeps {
   readonly run: (command: string, args: readonly string[], env: Readonly<Record<string, string>>) => Promise<number>;
 }
 
-const USAGE = 'usage: ci-postgres-tests <lan|roles|parity>';
+const USAGE = 'usage: ci-postgres-tests <lan|roles|parity|soak>';
 
 /** Workers of the parity run, each with a database of its own: the CI role may hold 100 connections. */
 export const PARITY_WORKERS = 4;
 
 interface TestRun {
+  /** What is spawned; `yarn` when not given. */
+  readonly command?: 'node';
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
 }
@@ -38,6 +41,7 @@ function flags(on: { readonly roles?: true; readonly ci?: true; readonly perWork
 }
 
 const SERVER = ['vitest', 'run', '--project', 'server'] as const;
+const SOAK = ['--expose-gc', 'scripts/soak/soak.ts', 'server'] as const;
 
 /** A list that came out empty would make Vitest run everything, or leave nothing out of the parallel run. */
 function required(files: readonly string[]): readonly string[] {
@@ -75,6 +79,10 @@ const PLANS = new Map<string, (env: Env, files: RealPostgresFiles) => TestRun>([
       return { args: [...SERVER, `--maxWorkers=${PARITY_WORKERS}`], env: flags({ ci: true, perWorker: true }) };
     },
   ],
+  // No test run: the soak (scripts/soak/), whose database gets CI's name so that a later job can sweep it. It is what
+  // `yarn soak` runs, without Yarn in between: Yarn leaves SIGINT to the process group, and a cancelled job signals only
+  // the first process of its step, from which `runChild` hands the signal on so that the soak can drop its database.
+  ['soak', () => ({ command: 'node', args: SOAK, env: flags({ ci: true }) })],
 ]);
 
 /** Exit code: the one of Vitest, 1 when the run is refused, 2 usage. */
@@ -91,7 +99,7 @@ export async function runPostgresTestsCli(argv: readonly string[], env: Env, io:
       throw new Error('DATABASE_URL is empty');
     }
     const run = plan(env, deps.files());
-    return await deps.run('yarn', run.args, run.env);
+    return await deps.run(run.command ?? 'yarn', run.args, run.env);
   } catch (error) {
     reportLines('ci-postgres-tests', mode, error).forEach((line) => {
       io.err(line);

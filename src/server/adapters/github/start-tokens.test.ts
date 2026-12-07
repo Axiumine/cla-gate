@@ -74,3 +74,33 @@ test('a self-check that an outage skipped at start-up is repeated before the fir
   await app?.installationTokens.get(id(7));
   expect(order).toEqual(['GET /app (down)', 'GET /app (down)', 'GET /app (up)', 'POST access_tokens']);
 });
+
+test('the waits of the rate limiter go to the sleep that was given, not to a timer', async () => {
+  const clock = new FakeClock(START);
+  const issue = hourlyTokens(clock);
+  const waits: number[] = [];
+  let limited = false;
+  mockGitHub([key.publicKey], {
+    mint: (call) => {
+      if (limited) {
+        return issue(call);
+      }
+      limited = true;
+      return new HttpResponse(null, { status: 429, headers: { 'retry-after': '5' } });
+    },
+  });
+  const app = await startGitHubApp({
+    config: testConfig({ GITHUB_APP_ID: APP_ID, GITHUB_APP_PRIVATE_KEY: key.pem }),
+    logger: createLogger({ logLevel: 'info' }, captureLogs().destination),
+    clock,
+    fetch,
+    gate: new FakeGate(),
+    sleep: (milliseconds) => {
+      waits.push(milliseconds);
+      return Promise.resolve();
+    },
+  });
+  expect((await app?.installationTokens.get(id(7)))?.token.reveal()).toBe('ghs_made-up-7-1');
+  // The limit GitHub answered with, then the second between two writes of an installation.
+  expect(waits).toEqual([5000, 1000]);
+});

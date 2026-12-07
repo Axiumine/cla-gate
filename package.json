@@ -45,6 +45,8 @@
     "e2e:update": "docker run --rm --init --ipc=host --network host --user \"$(id -u):$(id -g)\" --volume \"$PWD:/work\" --workdir /work --env E2E_CONTAINER=1 --env HOME=/tmp --env SKIP_YARN_COREPACK_CHECK=1 --env CI --env DATABASE_URL mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 yarn e2e --update-snapshots",
     "leaks": "node tests/leaks/run.ts",
     "leaks:control": "node tests/leaks/control/run.ts",
+    "soak": "node --expose-gc scripts/soak/soak.ts server",
+    "soak:control": "node scripts/soak/soak-control.ts",
     "ci:port": "node scripts/ci/free-port.ts",
     "ci:postgres": "node scripts/ci/postgres.ts",
     "ci:postgres-tests": "node scripts/ci/postgres-tests.ts",

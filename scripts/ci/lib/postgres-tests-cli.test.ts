@@ -76,6 +76,19 @@ test('parity runs the server project with four workers, a database for each, and
   ]);
 });
 
+// Node itself, not Yarn: a signal to the step has to reach the soak, which drops its database on it.
+test('soak runs what `yarn soak` runs, with CI database names so that a later job can sweep what a killed run leaves', async () => {
+  const { code, spawns } = await run(['soak'], { ...SHARED, CLA_ROLE_TESTS: '1', CLA_PG_PER_WORKER: '1' });
+  expect(code).toBe(0);
+  expect(spawns).toEqual([
+    {
+      command: 'node',
+      args: ['--expose-gc', 'scripts/soak/soak.ts', 'server'],
+      env: { REQUIRE_REAL_POSTGRES: '1', CLA_ROLE_TESTS: '', CLA_TEST_CI_DATABASES: '1', CLA_PG_PER_WORKER: '' },
+    },
+  ]);
+});
+
 test.each([
   ['a server that is not on the loopback interface', { ...CONTAINER, ...SHARED }],
   ['a loopback server that is no container of the job', { DATABASE_URL: CONTAINER.DATABASE_URL }],
@@ -91,7 +104,7 @@ test.each([
   ]);
 });
 
-test.each(['lan', 'roles', 'parity'])(
+test.each(['lan', 'roles', 'parity', 'soak'])(
   '%s without DATABASE_URL is refused instead of running on PGlite',
   async (mode) => {
     const { code, err, spawns } = await run([mode], { CLA_PG_CONTAINER: 'cla-pg-1' });
@@ -112,7 +125,7 @@ test.each([
 
 test.each([[[]], [['all']], [['lan', 'x']], [['--help']]])('%j is a usage error', async (argv) => {
   const { code, err, spawns } = await run(argv, SHARED);
-  expect([code, spawns, err]).toEqual([2, [], ['usage: ci-postgres-tests <lan|roles|parity>']]);
+  expect([code, spawns, err]).toEqual([2, [], ['usage: ci-postgres-tests <lan|roles|parity|soak>']]);
 });
 
 test('the exit code is the one of the test run', async () => {

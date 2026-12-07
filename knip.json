@@ -58,6 +58,7 @@
     "!scripts/provision/test-support.ts!",
     "!scripts/qodana-gate/**!",
     "!scripts/smoke/**!",
+    "!scripts/soak/**!",
     "!scripts/semgrep-rules/**!",
     "!scripts/trivy-gate/**!",
     "!scripts/web/eslint-config.ts!",
