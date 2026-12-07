@@ -9,6 +9,7 @@ import process from 'node:process';
 import pg from 'pg';
 import { afterAll, expect, inject, onTestFinished, test } from 'vitest';
 import { findOnPath } from '../../../../scripts/ci/lib/test-support.ts';
+import { createPgBoss, runtimeBossOptions } from '../jobs/boss.ts';
 import { migrateJobQueues } from '../jobs/migrate-queues.ts';
 import { loadMigrationFiles } from './migration-files.ts';
 import { migrate } from './migrator.ts';
@@ -16,7 +17,7 @@ import { createPgDatabase } from './pg.ts';
 import { MIGRATIONS_DIRECTORY, realPostgresRolesOnly, requireTestDatabaseUrl } from './test-support.ts';
 
 // E19-S03: scripts/provision-database.sh against a real server, part two: what the roles can and cannot do afterwards, the
-// development role, and the refusals of the SQL file itself (part one: provision-database.test.ts, whose header says how
+// development role, CLA_APP_LOGIN_ROLE, and the refusals of the SQL file itself (part one: provision-database.test.ts, whose header says how
 // the harness below works; it is repeated here because a test file cannot import another).
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..');
@@ -32,6 +33,8 @@ const FORWARDED = [
   'CLA_OWNER_PASSWORD',
   'CLA_APP_PASSWORD',
   'CLA_TEST_PASSWORD',
+  'CLA_APP_LOGIN_ROLE',
+  'CLA_APP_LOGIN_PASSWORD',
   'NODE_ENV',
   'PGUSER',
 ];
@@ -366,3 +369,111 @@ realPostgresRolesOnly(
     expect(steps(rerun.stdout).every((line) => line.endsWith(': unchanged'))).toBe(true);
   },
 );
+
+const LOGIN_PASSWORD = `login-${randomBytes(10).toString('hex')}`;
+const APP_MEMBERS = `select u.rolname as member, m.inherit_option as inherits, m.set_option as sets, m.admin_option as admin
+  from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member
+  where r.rolname = 'cla_app' and u.rolname = any($1) order by 1`;
+
+/** The inputs for a server that CI shares: cla_app gets no login and `login` is the application's. */
+const shared = (login: string) => ({
+  CLA_OWNER_PASSWORD: OWNER_PASSWORD,
+  CLA_APP_LOGIN_ROLE: login,
+  CLA_APP_LOGIN_PASSWORD: LOGIN_PASSWORD,
+});
+
+realPostgresRolesOnly(
+  'with CLA_APP_LOGIN_ROLE cla_app loses its login, the named role inherits it, and a CI role cannot connect',
+  async () => {
+    const c = await cluster();
+    const { dev: login, db } = c.names;
+    // As CI's role on the shared server: it creates databases and may SET cla_app, without inheriting it.
+    const ci = `prov_ci_${db}`;
+    await c.admin.query(`create role cla_app login password '${APP_PASSWORD}'`);
+    await c.admin.query(`create role ${ci} login createdb password '${APP_PASSWORD}'`);
+    onTestFinished(async () => {
+      await c.query(`drop role if exists ${ci}`);
+    });
+    await c.admin.query(`grant cla_app to ${ci} with inherit false, set true`);
+    const run = c.run(shared(login));
+    expect([run.status, run.stderr]).toEqual([0, '']);
+    expect(run.stdout).toContain(`DATABASE_URL=postgres://${login}:<password>@HOST:PORT/${db}`);
+    expect(await c.query(ROLE_FLAGS, 'postgres', [['cla_app', login]])).toEqual([
+      { ...LOGIN_ONLY, rolname: 'cla_app', login: false },
+      { ...LOGIN_ONLY, rolname: login },
+    ]);
+    expect(await c.query(APP_MEMBERS, 'postgres', [[ci, login]])).toEqual([
+      { member: ci, inherits: false, sets: true, admin: false },
+      { member: login, inherits: true, sets: false, admin: false },
+    ]);
+    const connect =
+      "select has_database_privilege($1, $3, 'CONNECT') as ci, has_database_privilege($2, $3, 'CONNECT') as app";
+    expect(await c.query(connect, 'postgres', [ci, login, db])).toEqual([{ ci: false, app: true }]);
+    await expect(c.connectAs(ci, APP_PASSWORD, db)).rejects.toMatchObject({ code: '42501' });
+    await expect(c.connectAs('cla_app', APP_PASSWORD, db)).rejects.toMatchObject({ code: '28P01' });
+  },
+);
+
+realPostgresRolesOnly(
+  'the application runs as its own login: its data, pg-boss at run time, and nothing more',
+  async () => {
+    const c = await cluster();
+    const { dev: login, db, owner } = c.names;
+    expect(c.run(shared(login)).status).toBe(0);
+    const { host, port } = adminOf();
+    const urlOf = (role: string, secret: string) => `postgres://${role}:${secret}@${host}:${port}/${db}`;
+    const connectionString = urlOf(owner, OWNER_PASSWORD);
+    const migrator = createPgDatabase({ connectionString, onError: console.error });
+    onTestFinished(() => migrator.destroy());
+    await migrate(migrator, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+    await migrateJobQueues({ connectionString, db: migrator, onError: console.error });
+    const boss = createPgBoss(runtimeBossOptions(urlOf(login, LOGIN_PASSWORD)));
+    boss.on('error', console.error);
+    await boss.start();
+    onTestFinished(() => boss.stop());
+    const app = await c.connectAs(login, LOGIN_PASSWORD, db);
+    await app.query("insert into users (github_id, login) values (333, 'new-user')");
+    const denied = ['delete from audit_log', 'truncate signer_pii', 'create table public.mine (id integer)'];
+    for (const statement of [...denied, 'set role cla_app']) {
+      await expect(app.query(statement)).rejects.toMatchObject({ code: '42501' });
+    }
+  },
+);
+
+realPostgresRolesOnly(
+  'a second run with it changes nothing and repairs drift, and a run without it is refused',
+  async () => {
+    const c = await cluster();
+    const { dev: login } = c.names;
+    expect(c.run(shared(login)).status).toBe(0);
+    const second = c.run({ CLA_APP_LOGIN_ROLE: login });
+    expect([second.status, steps(second.stdout).filter((line) => !line.endsWith(': unchanged'))]).toEqual([0, []]);
+    for (const without of [c.run(), c.run(firstRun)]) {
+      expect(without.status).toBe(3);
+      expect(without.stderr).toContain('conflict: cla_app has no login and another login role uses it');
+    }
+    await c.admin.query('alter role cla_app login');
+    await c.admin.query(`grant cla_app to ${login} with inherit true, set true`);
+    expect(steps(c.run({ CLA_APP_LOGIN_ROLE: login }).stdout)).toEqual(
+      expect.arrayContaining(['role cla_app: updated', `role ${login} membership of cla_app: updated`]),
+    );
+    expect(await c.query(ROLE_FLAGS, 'postgres', [['cla_app']])).toEqual([
+      { ...LOGIN_ONLY, rolname: 'cla_app', login: false },
+    ]);
+    expect(await c.query(APP_MEMBERS, 'postgres', [[login]])).toEqual([
+      { member: login, inherits: true, sets: false, admin: false },
+    ]);
+  },
+);
+
+realPostgresRolesOnly('a role that is more than a login is refused as the application login', async () => {
+  const c = await cluster();
+  const { dev: login, owner } = c.names;
+  await c.admin.query(`create role ${login} login createdb`);
+  const run = c.run(shared(login));
+  expect(run.status).toBe(3);
+  expect(run.stderr).toContain(`conflict: ${login} has more than a login`);
+  expect(await c.query(ROLE_FLAGS, 'postgres', [[login, owner, 'cla_app']])).toEqual([
+    { ...LOGIN_ONLY, rolname: login, createdb: true },
+  ]);
+});

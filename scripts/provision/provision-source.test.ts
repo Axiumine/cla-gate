@@ -55,6 +55,8 @@ test('the SQL file starts with the licence and reads every input with \\getenv, 
     'owner_password CLA_OWNER_PASSWORD',
     'app_password CLA_APP_PASSWORD',
     'test_password CLA_TEST_PASSWORD',
+    'app_login CLA_APP_LOGIN_ROLE',
+    'app_login_password CLA_APP_LOGIN_PASSWORD',
     'node_env NODE_ENV',
   ]);
   for (const name of [
@@ -64,25 +66,27 @@ test('the SQL file starts with the licence and reads every input with \\getenv, 
     'CLA_OWNER_PASSWORD',
     'CLA_APP_PASSWORD',
     'CLA_TEST_PASSWORD',
+    'CLA_APP_LOGIN_ROLE',
+    'CLA_APP_LOGIN_PASSWORD',
   ]) {
     expect(script).toContain(`resolve ${name} `);
   }
 });
 
 test('a password is never printed, written or sent anywhere but into ALTER ROLE', () => {
-  const uses = statements.filter((line) => /:'(?:owner|app|test)_password'/.test(line));
+  const uses = statements.filter((line) => /:'(?:owner|app|test|app_login)_password'/.test(line));
   expect(uses.length).toBeGreaterThan(6);
   for (const line of uses) {
     expect(line).toMatch(/alter role %I password %L|char_length|<> ''|= ''/);
   }
   const printed = sqlText.split('\n').filter((line) => /\\(?:echo|warn|qecho)\b/.test(line));
-  expect(printed.filter((line) => /:["']?(?:owner|app|test)_password\b/.test(line))).toEqual([]);
+  expect(printed.filter((line) => /:["']?(?:owner|app|test|app_login)_password\b/.test(line))).toEqual([]);
   expect(statements.filter((line) => /\\(?:o|w|i|ir|copy|!|password|set\s+ECHO)\b/.test(line))).toEqual([]);
 });
 
 test('every identifier reaches SQL through format(%I): no :"x" interpolation, no concatenation, no dynamic DDL outside format', () => {
   expect(statements.filter((line) => line.includes(':"') || line.includes('||'))).toEqual([]);
-  const names = /:'(?:db|owner|app|test_role|pgboss_owner)'/;
+  const names = /:'(?:db|owner|app|app_login|test_role|pgboss_owner)'/;
   const ddl = /^\s*(?:create|alter|grant|revoke)\b/i;
   const bare = statements.filter((line) => names.test(line) && ddl.test(line) && !line.includes('format('));
   expect(bare).toEqual([]);

@@ -15,6 +15,11 @@
 #                   (asked twice). The runtime role is always cla_app: migration 001 grants to that name.
 #   Development     CLA_TEST_ROLE with CLA_TEST_PASSWORD (or _FILE) also creates a role that may create the throw-away
 #                   test databases (E19-S10). Refused when NODE_ENV=production.
+#   Shared server   CLA_APP_LOGIN_ROLE with CLA_APP_LOGIN_PASSWORD (or _FILE), for a server whose cla_app must not log in
+#                   because CI shares it (docs/ci-runners.md): cla_app only holds the permissions (a login it had is
+#                   removed, with its password) and the named role logs in and inherits them. Name it on every run: where
+#                   cla_app has no login and a login role uses it, a run without it is refused (exit 3). Not with
+#                   CLA_APP_PASSWORD or CLA_TEST_ROLE. PostgreSQL 16 or later.
 #   SQL file        provision-database.sql next to this script, or the file CLA_PROVISION_SQL names. The compose stacks
 #                   (E19-S04) mount this script into the image's /docker-entrypoint-initdb.d/, which runs every .sql
 #                   file it finds there by itself, so the SQL file sits elsewhere and this variable says where.
@@ -149,6 +154,8 @@ resolve CLA_TEST_ROLE ''
 resolve CLA_OWNER_PASSWORD ''
 resolve CLA_APP_PASSWORD ''
 resolve CLA_TEST_PASSWORD ''
+resolve CLA_APP_LOGIN_ROLE ''
+resolve CLA_APP_LOGIN_PASSWORD ''
 
 if ! valid_name "$CLA_DB_NAME"; then
   refuse_input 'CLA_DB_NAME must match ^[a-z_][a-z0-9_]{0,62}$'
@@ -165,15 +172,28 @@ fi
 if [ -n "$CLA_TEST_ROLE" ] && [ "${NODE_ENV-}" = production ]; then
   refuse_input 'CLA_TEST_ROLE is a development-only role and is refused when NODE_ENV=production'
 fi
+if [ -n "$CLA_APP_LOGIN_ROLE" ] && ! valid_name "$CLA_APP_LOGIN_ROLE"; then
+  refuse_input 'CLA_APP_LOGIN_ROLE must match ^[a-z_][a-z0-9_]{0,62}$'
+fi
+if [ -z "$CLA_APP_LOGIN_ROLE" ] && [ -n "$CLA_APP_LOGIN_PASSWORD" ]; then
+  refuse_input 'CLA_APP_LOGIN_PASSWORD needs CLA_APP_LOGIN_ROLE'
+fi
+if [ -n "$CLA_APP_LOGIN_ROLE" ] && { [ -n "$CLA_APP_PASSWORD" ] || [ -n "$CLA_TEST_ROLE" ]; }; then
+  refuse_input 'CLA_APP_LOGIN_ROLE gives cla_app no login: do not set CLA_APP_PASSWORD or CLA_TEST_ROLE with it'
+fi
 
 if [ -t 0 ]; then
   if [ -z "$CLA_OWNER_PASSWORD" ]; then
     prompt_password "$CLA_OWNER_ROLE"
     CLA_OWNER_PASSWORD=$prompted
   fi
-  if [ -z "$CLA_APP_PASSWORD" ]; then
+  if [ -z "$CLA_APP_LOGIN_ROLE" ] && [ -z "$CLA_APP_PASSWORD" ]; then
     prompt_password cla_app
     CLA_APP_PASSWORD=$prompted
+  fi
+  if [ -n "$CLA_APP_LOGIN_ROLE" ] && [ -z "$CLA_APP_LOGIN_PASSWORD" ]; then
+    prompt_password "$CLA_APP_LOGIN_ROLE"
+    CLA_APP_LOGIN_PASSWORD=$prompted
   fi
   if [ -n "$CLA_TEST_ROLE" ] && [ -z "$CLA_TEST_PASSWORD" ]; then
     prompt_password "$CLA_TEST_ROLE"
@@ -181,7 +201,7 @@ if [ -t 0 ]; then
   fi
 fi
 
-for password_name in CLA_OWNER_PASSWORD CLA_APP_PASSWORD CLA_TEST_PASSWORD; do
+for password_name in CLA_OWNER_PASSWORD CLA_APP_PASSWORD CLA_TEST_PASSWORD CLA_APP_LOGIN_PASSWORD; do
   eval "password_value=\${$password_name}"
   if [ -n "$password_value" ] && [ "${#password_value}" -lt 16 ]; then
     refuse_input "$password_name is shorter than 16 characters"
@@ -198,7 +218,8 @@ fi
 
 # ------------------------------------------------------------------------------------------------- the run
 export CLA_DB_NAME CLA_OWNER_ROLE
-for optional in CLA_TEST_ROLE CLA_OWNER_PASSWORD CLA_APP_PASSWORD CLA_TEST_PASSWORD; do
+for optional in CLA_TEST_ROLE CLA_OWNER_PASSWORD CLA_APP_PASSWORD CLA_TEST_PASSWORD CLA_APP_LOGIN_ROLE \
+  CLA_APP_LOGIN_PASSWORD; do
   eval "optional_value=\${$optional}"
   if [ -n "$optional_value" ]; then
     export "${optional?}"
@@ -226,7 +247,7 @@ if [ "$status" -ne 0 ]; then
   exit "$EXIT_SQL"
 fi
 
-app_url="postgres://cla_app:<password>@HOST:PORT/$CLA_DB_NAME"
+app_url="postgres://${CLA_APP_LOGIN_ROLE:-cla_app}:<password>@HOST:PORT/$CLA_DB_NAME"
 owner_url="postgres://$CLA_OWNER_ROLE:<password>@HOST:PORT/$CLA_DB_NAME"
 printf '\nThe application takes these connection strings; replace <password> with the password of the role and\n'
 printf 'percent-encode special characters in it (for example @ as %%40 and / as %%2F):\n'
