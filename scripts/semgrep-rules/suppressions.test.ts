@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { sourceTree } from '../../src/server/source-tree/test-support.ts';
 import { sourceFiles } from '../code-caps/files.ts';
-import { ROOT, repoText } from './test-support.ts';
+import { ROOT } from './test-support.ts';
 
 // E20-S01: the only allowed suppression of a Semgrep finding is an inline comment that names the rule and gives a reason:
 //   // <word>: <rule-id> -- <reason>
@@ -88,13 +90,14 @@ test('the problems are numbered by line', () => {
   ]);
 });
 
-// A Stryker sandbox (E20-S05) is a copy of the work tree inside the git-ignored .stryker-tmp directory, where git lists no
-// file, so the repository-wide scan has nothing to read there. It runs for real in the test and coverage jobs.
-const inMutationSandbox = ROOT.split(path.sep).includes('.stryker-tmp');
-
-test.skipIf(inMutationSandbox)('every suppression in this repository names its rule and gives a reason', () => {
-  const files = sourceFiles(ROOT);
+// The repository and not a Stryker sandbox (E20-S05): git ignores the sandbox, so it lists no source file there.
+test('every suppression in this repository names its rule and gives a reason', () => {
+  const root = sourceTree(ROOT);
+  const files = sourceFiles(root);
   expect(files.length).toBeGreaterThan(100);
-  const bad = files.flatMap((file) => problems(repoText(file)).map((problem) => `${file}:${problem}`));
+  const bad = files.flatMap((file) =>
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- test: a file that sourceFiles listed below the repository root
+    problems(fs.readFileSync(path.join(root, file), 'utf8')).map((problem) => `${file}:${problem}`),
+  );
   expect(bad).toEqual([]);
 });

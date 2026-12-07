@@ -40,6 +40,10 @@ export const scriptsProject: TestProjectInlineConfiguration = {
     name: 'scripts',
     environment: 'node',
     include: ['scripts/**/*.test.ts'],
+    // The tooling tests start real processes (Semgrep, Trivy, ESLint, git, Stryker); on a busy machine that takes longer
+    // than the default 5 s. The limit only tells slow from hung. It is here and not in vitest.config.ts so that the
+    // scripts scope of the mutation gate, which does not read that file, has it too.
+    testTimeout: 60_000,
   },
 };
 

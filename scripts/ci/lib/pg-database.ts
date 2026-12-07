@@ -4,7 +4,6 @@
 // Creating and dropping throw-away databases as a role that is not a superuser, on a server that others use. Such a server
 // can refuse for a moment: another session (an autovacuum or an extension's background worker) is connected to the database
 // that is being dropped. `with (force)` may be refused to that role, so a drop is the plain one, tried again.
-import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { z } from 'zod';
 
@@ -19,7 +18,11 @@ export interface AdminSession extends Admin {
 
 export type Pause = (ms: number) => Promise<void>;
 
-export const pause: Pause = (ms) => delay(ms);
+// The global timer and not `node:timers/promises`, which the fake clock of Vitest does not drive.
+export const pause: Pause = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 /** What a client needs before it is connected. */
 interface Connecting {
