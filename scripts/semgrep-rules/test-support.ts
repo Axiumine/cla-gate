@@ -76,13 +76,13 @@ export function withoutQodanaJob(workflow: string): string {
 
 /**
  * The one secret that reaches the shared runners: the URL of the CI role on the LAN server, in the env of two steps of
- * `postgres` and of `postgres-parity` (docs/ci-runners.md, The LAN PostgreSQL server). scripts/ci/ci-postgres-job.test.ts
- * pins exactly where it is.
+ * `postgres`, of `postgres-parity` and of `server-soak` (docs/ci-runners.md, The LAN PostgreSQL server).
+ * scripts/ci/ci-postgres-job.test.ts pins exactly where it is.
  */
 const LAN_SECRET_LINE = /\n {10}(?:CI_)?DATABASE_URL: \$\{\{ secrets\.CI_DATABASE_URL \}\}(?=\n|$)/g;
-const LAN_JOB = /\n {2}(?:postgres|postgres-parity):\n[\s\S]*?(?=\n {2}[\w-]+:\n|$)/g;
+const LAN_JOB = /\n {2}(?:postgres|postgres-parity|server-soak):\n[\s\S]*?(?=\n {2}[\w-]+:\n|$)/g;
 
-/** `workflow` without the lines that hand the LAN secret to a step, in the two jobs that may hold it and nowhere else. */
+/** `workflow` without the lines that hand the LAN secret to a step, in the jobs that may hold it and nowhere else. */
 export function withoutLanSecret(workflow: string): string {
   return workflow.replace(LAN_JOB, (job) => job.replace(LAN_SECRET_LINE, ''));
 }

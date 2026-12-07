@@ -49,6 +49,7 @@ const JOBS = [
   ['coverage'],
   ['postgres'],
   ['postgres-parity'],
+  ['server-soak'],
   ['semgrep'],
   ['trivy'],
   ['e2e'],

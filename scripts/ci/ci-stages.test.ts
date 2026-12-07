@@ -76,7 +76,7 @@ test('of the CI workflows only CodeQL runs on a push to main: nothing a branch h
 test.each([
   ['ci.yml', ['static', 'coverage-shard', 'coverage']],
   ['integration.yml', ['postgres', 'e2e', 'caddy', 'container']],
-  ['candidate.yml', ['semgrep', 'trivy', 'leaks', 'postgres-parity', 'qodana']],
+  ['candidate.yml', ['semgrep', 'trivy', 'leaks', 'postgres-parity', 'server-soak', 'qodana']],
   ['mutation.yml', ['mutation']],
 ])('the jobs of %s are the ones of its stage', (name, jobs) => {
   expect(Object.keys(workflow(name).jobs)).toEqual(jobs);
@@ -100,8 +100,8 @@ test('CLAUDE.md lists exactly those required checks, and no name is required twi
   expect(requiredJobNames(repoText('CLAUDE.md'))).toEqual(all);
 });
 
-test('postgres-parity is required of no branch until it has proved stable', () => {
-  expect(requiredJobNames(repoText('CLAUDE.md'))).not.toContain('postgres-parity');
+test.each(['postgres-parity', 'server-soak'])('%s is required of no branch until it has proved stable', (job) => {
+  expect(requiredJobNames(repoText('CLAUDE.md'))).not.toContain(job);
 });
 
 test('mutation is required of no branch until a full run takes 8 hours or less (the maintainer, 2026-12-07)', () => {
@@ -119,7 +119,7 @@ const STAGE_BRANCHES = [
 ] as const;
 const JOB_COUNTS = new Map([
   ['integration.yml', 4],
-  ['candidate.yml', 5],
+  ['candidate.yml', 6],
 ]);
 
 /** The jobs of a stage: each one checks out the commit. */

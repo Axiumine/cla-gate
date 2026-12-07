@@ -340,6 +340,7 @@ Items marked (planned) do not exist yet.
 ├── scripts/init-secrets.sh      creates secrets/ and .env for the operator stack, once and never overwriting (E19-S04); scripts/compose/ runs it in scratch checkouts and tests the compose files
 ├── scripts/provision-database.sh  scripts/provision-database.sql: the idempotent provisioning of the database, its roles and the pgboss schema (E19-S03); scripts/provision/ has the tests with a stub psql
 ├── scripts/docker/              tests of the Dockerfile contract, the .dockerignore entries, the absence of any publication path and the read-only-root guard; the Dockerfile parser they share is test support
+├── scripts/soak/                memory soak of the server process (`yarn soak`, `yarn soak:control`): judge, memory sample, load, fake GitHub, databases, queue in memory, server target and tests
 ├── scripts/smoke/  tests/smoke/  the container smoke test (E19-S08, S12): scripts/smoke is the harness (compose, wait, http, one-off containers, reconfigure, dummy GitHub App, proxy, operator-commands, cleanup) and tests/smoke the scenarios, run by `yarn smoke` (a Vitest project outside yarn test)
 ├── scripts/check-code-caps.ts   structure-cap ratchet, entry (runs natively on Node 26)
 ├── scripts/code-caps/           its modules (types, naming, nesting, collector, measure, files, baseline,
@@ -360,7 +361,7 @@ Items marked (planned) do not exist yet.
 ├── rules/                       Semgrep rules cache, created by `yarn semgrep:rules` (git-ignored, never committed)
 ├── .github/workflows/ci.yml     the pull request stage: static, coverage-shard and coverage; .github/dependabot.yml
 ├── .github/workflows/integration.yml  push to dev: postgres, e2e, caddy, container
-├── .github/workflows/candidate.yml    push to testing: semgrep, trivy, leaks, postgres-parity and qodana (GitHub-hosted, fails closed)
+├── .github/workflows/candidate.yml    push to testing: semgrep, trivy, leaks, postgres-parity, server-soak and qodana (GitHub-hosted, fails closed)
 ├── .github/workflows/mutation.yml     the mutation gate: by hand and on v* tags
 ├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the required job `codeql`,
 │                                all GitHub-hosted

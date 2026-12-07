@@ -10,9 +10,10 @@ import { withoutLanSecret } from '../semgrep-rules/test-support.ts';
 import { STALE_AFTER_SECONDS } from './lib/ci-database.ts';
 import { expression, findOnPath, readText, writeExecutable } from './lib/test-support.ts';
 
-// The real-Postgres jobs: `postgres` of .github/workflows/integration.yml (the required check of `testing`) and
-// `postgres-parity` of candidate.yml. They use the shared LAN server with the one secret of the shared runners, so where
-// that secret goes is pinned here, line by line. Which tests each run takes is pinned in lib/postgres-tests-cli.test.ts.
+// The real-Postgres jobs: `postgres` of .github/workflows/integration.yml (the required check of `testing`), and
+// `postgres-parity` and `server-soak` of candidate.yml. They use the shared LAN server with the one secret of the shared
+// runners, so where that secret goes is pinned here, line by line. What each run does is pinned in
+// lib/postgres-tests-cli.test.ts.
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const stepSchema = z.object({
@@ -56,12 +57,16 @@ const START = 'Start PostgreSQL 18 (random free loopback port)';
 const SUMMARY = 'Record the server version in the job summary';
 const ROLE_TESTS = 'Role tests against the container';
 const STOP = 'Remove the PostgreSQL container';
+const CONTROL = 'Positive control (the soak must fail on a leak, pass without one and report an error)';
+const SOAK = 'Server memory soak on the LAN server, with pg-boss';
+// Each job, its workflow, its stage branch and the steps that follow the install.
 const LAN_JOBS = [
-  ['postgres', 'integration.yml', 'refs/heads/dev'],
-  ['postgres-parity', 'candidate.yml', 'refs/heads/testing'],
+  ['postgres', 'integration.yml', 'refs/heads/dev', [PREPARE, LAN_TESTS]],
+  ['postgres-parity', 'candidate.yml', 'refs/heads/testing', [PREPARE, PARITY_TESTS]],
+  ['server-soak', 'candidate.yml', 'refs/heads/testing', [CONTROL, PREPARE, SOAK]],
 ] as const;
 
-test('only postgres and postgres-parity use the environment ci-postgres, and no other job has an environment', () => {
+test('only the jobs of the LAN server use the environment ci-postgres, and no other job has an environment', () => {
   const withEnvironment = jobs.filter(({ job }) => job['environment'] !== undefined);
   expect(withEnvironment.map(({ file, id, job }) => [id, file, job['environment']])).toEqual(
     LAN_JOBS.map(([id, file]) => [id, file, 'ci-postgres']),
@@ -73,7 +78,7 @@ test('each secret of the LAN server is in the env of one step: never in a job, a
     text.split('\n').flatMap((line) => (line.includes('CI_DATABASE_URL }}') ? [[file, line.trim()]] : [])),
   );
   const pair = [`CI_DATABASE_URL: ${SECRET}`, `DATABASE_URL: ${SECRET}`];
-  expect(uses).toEqual(['integration.yml', 'candidate.yml'].flatMap((file) => pair.map((line) => [file, line])));
+  expect(uses).toEqual(LAN_JOBS.flatMap(([, file]) => pair.map((line) => [file, line])));
   const holders = jobs.flatMap(({ id, job }) =>
     job.steps.filter((step) => JSON.stringify(step).includes('secrets.CI_DATABASE_URL')).map((step) => [id, step]),
   );
@@ -82,6 +87,8 @@ test('each secret of the LAN server is in the env of one step: never in a job, a
     ['postgres', { name: LAN_TESTS, run: 'yarn ci:postgres-tests lan', env: { DATABASE_URL: SECRET } }],
     ['postgres-parity', { name: PREPARE, run: 'yarn ci:postgres lan', env: { CI_DATABASE_URL: SECRET } }],
     ['postgres-parity', { name: PARITY_TESTS, run: 'yarn ci:postgres-tests parity', env: { DATABASE_URL: SECRET } }],
+    ['server-soak', { name: PREPARE, run: 'yarn ci:postgres lan', env: { CI_DATABASE_URL: SECRET } }],
+    ['server-soak', { name: SOAK, run: 'yarn ci:postgres-tests soak', env: { DATABASE_URL: SECRET } }],
   ]);
   for (const [id] of LAN_JOBS) {
     expect(jobNamed(id)['env'], id).toBeUndefined();
@@ -89,7 +96,7 @@ test('each secret of the LAN server is in the env of one step: never in a job, a
 });
 
 // The other tests of the repository scan the shared runners' text for secrets after this cut: it must not cut more.
-test('the secret scan forgives those two lines in those two jobs and nothing else', () => {
+test('the secret scan forgives those two lines in those jobs and nothing else', () => {
   const lines = `          CI_DATABASE_URL: ${SECRET}\n          DATABASE_URL: ${SECRET}\n`;
   const job = (id: string, body: string) => `jobs:\n  ${id}:\n    env:\n${body}  next:\n    x: 1\n`;
   for (const [id] of LAN_JOBS) {
@@ -104,7 +111,7 @@ test('the secret scan forgives those two lines in those two jobs and nothing els
       expect(withoutLanSecret(job(id, other))).toBe(job(id, other));
     }
   }
-  for (const id of ['e2e', 'postgres2', 'postgres-other']) {
+  for (const id of ['e2e', 'postgres2', 'postgres-other', 'server-soak2']) {
     expect(withoutLanSecret(job(id, lines))).toBe(job(id, lines));
   }
 });
@@ -127,12 +134,18 @@ test.each(LAN_JOBS)(
 );
 
 // The install scripts and everything before them never see the secret, and the stage guard comes first.
-test.each(LAN_JOBS)('%s prepares the server after the install and before its tests', (id) => {
+test.each(LAN_JOBS)('%s prepares the server after the install and before what uses it', (id, _file, _ref, after) => {
   const names = jobNamed(id).steps.map((step) => step.name);
   const install = names.indexOf('Install dependencies');
   expect(install).toBeGreaterThan(names.indexOf('Require the stage branch'));
-  expect(names[install + 1]).toBe(PREPARE);
-  expect(names[install + 2]).toBe(id === 'postgres' ? LAN_TESTS : PARITY_TESTS);
+  expect(names.slice(install + 1, install + 1 + after.length)).toEqual(after);
+});
+
+test('server-soak proves that the soak can fail before it runs it, without the secret, and ends with it', () => {
+  const steps = jobNamed('server-soak').steps;
+  expect(steps.find((step) => step.name === CONTROL)).toEqual({ name: CONTROL, run: 'yarn soak:control' });
+  expect(steps.at(-1)?.name).toBe(SOAK);
+  expect(steps.filter((step) => step.if !== undefined)).toEqual([]);
 });
 
 test('postgres runs the LAN files first, then the role files in a container of its own, which it always removes', () => {

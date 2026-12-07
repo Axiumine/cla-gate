@@ -99,6 +99,7 @@ test('the job ids are unique across the CI workflows, and every job has its exac
     ['trivy', 'trivy'],
     ['leaks', 'leaks'],
     ['postgres-parity', 'postgres-parity'],
+    ['server-soak', 'server-soak'],
     ['qodana', 'qodana'],
     ['mutation', `mutation (${expression('matrix.shard')})`],
   ]);

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 //
-// The three real-Postgres test runs of CI (`yarn ci:postgres-tests lan|roles|parity`): which files each one runs, with
-// which flags, and what it refuses to do. The flags are set here and nowhere else, and each run sets all of them, so that
-// nothing left in the environment of a job can turn the role tests on against a server that others use.
+// The real-Postgres runs of CI (`yarn ci:postgres-tests lan|roles|parity|soak`): the three test runs and the memory soak of
+// the server, what each one runs, with which flags, and what it refuses to do. The flags are set here and nowhere else, and
+// each run sets all of them, so that nothing left in the environment of a job can turn the role tests on against a server
+// that others use.
 import { CI_DATABASES } from './ci-database.ts';
 import type { Env } from './env.ts';
 import { variable } from './env.ts';
@@ -17,7 +18,7 @@ export interface TestsDeps {
   readonly run: (command: string, args: readonly string[], env: Readonly<Record<string, string>>) => Promise<number>;
 }
 
-const USAGE = 'usage: ci-postgres-tests <lan|roles|parity>';
+const USAGE = 'usage: ci-postgres-tests <lan|roles|parity|soak>';
 
 /** Workers of the parity run, each with a database of its own: the CI role may hold 100 connections. */
 export const PARITY_WORKERS = 4;
@@ -75,6 +76,8 @@ const PLANS = new Map<string, (env: Env, files: RealPostgresFiles) => TestRun>([
       return { args: [...SERVER, `--maxWorkers=${PARITY_WORKERS}`], env: flags({ ci: true, perWorker: true }) };
     },
   ],
+  // No test run: `yarn soak` (scripts/soak/), whose database gets CI's name so that a later job can sweep it.
+  ['soak', () => ({ args: ['soak'], env: flags({ ci: true }) })],
 ]);
 
 /** Exit code: the one of Vitest, 1 when the run is refused, 2 usage. */

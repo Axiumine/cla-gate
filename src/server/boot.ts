@@ -34,6 +34,8 @@ export interface BootOptions {
   readonly clock?: Clock;
   /** How requests to GitHub are sent (E05-S02). Defaults to the global `fetch`; tests intercept it with MSW. */
   readonly fetch?: typeof fetch;
+  /** How the GitHub client spaces its writes (E05-S05). Defaults to a timer; the memory soak passes one that does not wait. */
+  readonly githubSleep?: (milliseconds: number) => Promise<void>;
   /** Whether the installations are reconciled with GitHub once, in the background, after start-up (E05-S08). Defaults to true. */
   readonly reconcileOnStart?: boolean;
   /** Starts the job queue once the database is open (E07-S01). Defaults to pg-boss on `DATABASE_URL`; tests pass a fake. */
@@ -78,6 +80,7 @@ export async function boot(options: BootOptions): Promise<RunningServer | undefi
     logger,
     clock: options.clock,
     fetch: options.fetch,
+    githubSleep: options.githubSleep,
     createDb: options.createDb,
     err: options.err,
     sleep: options.sleep,
