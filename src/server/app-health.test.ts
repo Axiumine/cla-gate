@@ -6,7 +6,7 @@ import { expect, test, vi } from 'vitest';
 import { errorResponseSchema } from '../shared/errors.ts';
 import { healthResponseSchema, readyResponseSchema, unavailableResponseSchema } from '../shared/health.ts';
 import { createPgDatabase } from './adapters/db/pg.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { buildApp } from './app.ts';
 import { silentPostgres, testApp, testConfig, UNREACHABLE_DATABASE_URL } from './test-support.ts';
 
@@ -29,7 +29,7 @@ test('GET /readyz answers ready when the database answers', async () => {
 
 test('GET /readyz asks the database a real question: select 1', async () => {
   const asked: string[] = [];
-  const db = (await openPgliteDatabase()).withPlugin({
+  const db = (await freshPgliteDatabase()).withPlugin({
     transformQuery: ({ node }) => {
       asked.push(JSON.stringify(node));
       return node;
@@ -63,7 +63,7 @@ test('GET /readyz answers 503 when the database accepts connections but never an
 });
 
 test('GET /readyz turns 503 as soon as the database goes away', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { app } = await testApp({ db });
   expect((await app.inject('/readyz')).statusCode).toBe(200);
   await db.destroy();
@@ -84,7 +84,7 @@ test('closing the app destroys the database', async () => {
 });
 
 test('without a logger option the app builds its own from the configuration', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const app = await buildApp({ config: testConfig({ LOG_LEVEL: 'silent' }), db });
   const response = await app.inject('/healthz');
   expect(response.statusCode).toBe(200);

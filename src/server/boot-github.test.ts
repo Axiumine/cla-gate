@@ -3,7 +3,7 @@
 import { EventEmitter } from 'node:events';
 import { HttpResponse } from 'msw';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { appBody, decodeJwt, mockApp, START } from './adapters/github/test-support.ts';
 import { type BootOptions, boot } from './boot.ts';
 import { AUTH_ENV } from './config/auth-fixture/test-support.ts';
@@ -29,7 +29,7 @@ const PRODUCTION = {
 async function start(env: Record<string, string>, extra: Partial<BootOptions> = {}) {
   const logs = captureLogs();
   const signals = new FakeProcess();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const createDb = vi.fn(() => db);
   const server = await boot({
     env: {

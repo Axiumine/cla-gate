@@ -8,11 +8,8 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { z } from 'zod';
 import { secretDirectory } from '../../config/secret-fixture/test-support.ts';
 import { TEST_SETUP_TOKEN } from '../../config/test-support.ts';
-import { loadMigrationFiles } from '../db/migration-files.ts';
-import { migrate } from '../db/migrator.ts';
-import { openPgliteDatabase } from '../db/pglite.ts';
 import type { Database } from '../db/schema.ts';
-import { MIGRATIONS_DIRECTORY } from '../db/test-support.ts';
+import { migratedPgliteDatabase } from '../db/test-support.ts';
 import {
   convertWorld,
   FAKE_CODE,
@@ -42,8 +39,7 @@ const NEEDLES = [...MADE_UP_SECRETS, 'made-up-private-key-VALUE-0004'].flatMap(s
 
 /** A PGlite with every migration applied, for one test: the app that is given it closes it. */
 async function migratedDatabase(): Promise<Kysely<Database>> {
-  const db = await openPgliteDatabase();
-  await migrate(db, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const db = await migratedPgliteDatabase();
   return db;
 }
 

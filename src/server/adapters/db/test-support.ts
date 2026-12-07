@@ -11,14 +11,14 @@ import { type InstallationRowId, installationRowIdSchema } from './installation-
 import { loadMigrationFiles } from './migration-files.ts';
 import { migrate } from './migrator.ts';
 import { createPgDatabase } from './pg.ts';
-import { openPgliteDatabase } from './pglite.ts';
 import type { Database } from './schema.ts';
+import { freshPgliteDatabase } from './snapshot/test-support.ts';
+import { MIGRATIONS_DIRECTORY } from './snapshot-build/test-support.ts';
 
 // The ONE way tests get a database. With DATABASE_URL set (see global-setup.ts) every test runs on a real Postgres, and
 // otherwise on in-memory PGlite, so the same suite proves both. A test file shares one connection and gets a clean
-// `public` schema per test.
-
-export const MIGRATIONS_DIRECTORY = path.resolve(import.meta.dirname, '../../../../migrations');
+// `public` schema per test. A test that wants an instance of its own takes `freshPgliteDatabase()` or
+// `migratedPgliteDatabase()` (re-exported below): PGlite whatever DATABASE_URL says.
 
 /** True when the suite runs against a real Postgres server (the CI `postgres` job) and not against PGlite. */
 export const realPostgres = inject('testDatabaseUrl') !== undefined;
@@ -31,7 +31,7 @@ export interface TestDatabase {
 /** A new connection to the test database: node-postgres when `url` is given (nothing connects yet), else PGlite. */
 export async function openTestDatabase(url: string | undefined): Promise<TestDatabase> {
   if (url === undefined) {
-    return { kind: 'pglite', db: await openPgliteDatabase() };
+    return { kind: 'pglite', db: await freshPgliteDatabase() };
   }
   return { kind: 'postgres', db: createPgDatabase({ connectionString: url, onError: console.error }) };
 }
@@ -352,3 +352,5 @@ export const realPostgresOnly = gated(realPostgresGate);
 export const realPostgresRolesOnly = gated(realPostgresRolesGate);
 
 export * from './real-postgres/test-support.ts';
+export * from './snapshot/test-support.ts';
+export { MIGRATIONS_DIRECTORY };

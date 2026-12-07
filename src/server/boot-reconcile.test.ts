@@ -2,10 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { EventEmitter } from 'node:events';
 import { expect, onTestFinished, test } from 'vitest';
-import { loadMigrationFiles } from './adapters/db/migration-files.ts';
-import { migrate } from './adapters/db/migrator.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
-import { MIGRATIONS_DIRECTORY } from './adapters/db/test-support.ts';
+import { migratedPgliteDatabase } from './adapters/db/test-support.ts';
 import { gatedHttpWorld } from './adapters/github/http-world/test-support.ts';
 import { createLogger } from './adapters/http/logger.ts';
 import { type BootOptions, boot } from './boot.ts';
@@ -30,8 +27,7 @@ const OWNER = 9001;
 /** Boots on a migrated PGlite and a free port against the mocked GitHub; `extra` adds to the boot options. */
 async function start(env: Record<string, string> = {}, extra: Partial<BootOptions> = {}) {
   const logs = captureLogs();
-  const db = await openPgliteDatabase();
-  await migrate(db, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const db = await migratedPgliteDatabase();
   const server = await boot({
     env: {
       DATABASE_URL: UNREACHABLE_DATABASE_URL,

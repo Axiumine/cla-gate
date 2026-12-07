@@ -19,8 +19,8 @@ async function importMain(env: Record<string, string>) {
     return { startJobQueue: () => Promise.resolve(fakeJobQueue()) };
   });
   vi.doMock('./adapters/db/pg.ts', async (importOriginal) => {
-    const { openPgliteDatabase } = await import('./adapters/db/pglite.ts');
-    return { ...(await importOriginal<typeof import('./adapters/db/pg.ts')>()), createPgDatabase: openPgliteDatabase };
+    const { freshPgliteDatabase } = await import('./adapters/db/snapshot/test-support.ts');
+    return { ...(await importOriginal<typeof import('./adapters/db/pg.ts')>()), createPgDatabase: freshPgliteDatabase };
   });
   onTestFinished(() => {
     vi.doUnmock('./adapters/db/pg.ts');
