@@ -5,7 +5,7 @@ import { expect, onTestFinished, test } from 'vitest';
 import { errorResponseSchema } from '../../../shared/errors.ts';
 import { parseGithubId } from '../../../shared/github-id.ts';
 import { createOperatorPolicies } from '../../services/operator-policies.ts';
-import { openPgliteDatabase } from '../db/pglite.ts';
+import { freshPgliteDatabase } from '../db/test-support.ts';
 import { registerErrorHandlers } from './errors.ts';
 import { guardRouteAccess } from './route-access-guard.ts';
 
@@ -28,7 +28,7 @@ async function bareApp() {
     };
     done();
   });
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   onTestFinished(async () => {
     await db.destroy();
   });

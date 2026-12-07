@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, onTestFinished, test } from 'vitest';
 import { manifestResponseSchema, unlockResponseSchema } from '../shared/setup.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { createLogger } from './adapters/http/logger.ts';
 import { boot } from './boot.ts';
 import { logConfiguration } from './config/mode-log.ts';
@@ -23,7 +23,7 @@ async function start(env: Record<string, string>) {
   const logs = captureLogs();
   const errors: string[] = [];
   const signals = new FakeProcess();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const server = await boot({
     env: { DATABASE_URL: UNREACHABLE_DATABASE_URL, HOST: '127.0.0.1', PORT: String(await freePort()), ...env },
     signals,

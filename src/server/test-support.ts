@@ -8,8 +8,8 @@ import type { DestinationStream } from 'pino';
 import { onTestFinished } from 'vitest';
 import { z } from 'zod';
 import { pickSystemFreePort } from '../../scripts/ci/lib/ports.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
 import type { Database } from './adapters/db/schema.ts';
+import { freshPgliteDatabase } from './adapters/db/snapshot/test-support.ts';
 import { createLogger } from './adapters/http/logger.ts';
 import { type AppOptions, buildApp } from './app.ts';
 import type { CreateJobQueue } from './boot-queue.ts';
@@ -114,7 +114,7 @@ export async function testApp(options: TestAppOptions = {}): Promise<TestApp> {
   const { env, db: given, ...appOptions } = options;
   const config = testConfig(env);
   const logs = captureLogs();
-  const db = given ?? (await openPgliteDatabase());
+  const db = given ?? (await freshPgliteDatabase());
   const app = await buildApp({ config, db, logger: createLogger(config, logs.destination), ...appOptions });
   onTestFinished(async () => {
     await app.close();

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { EventEmitter } from 'node:events';
 import { expect, onTestFinished, test } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { boot } from './boot.ts';
 import { AUTH_ENV, TEST_CLIENT_SECRET, TEST_SESSION_SECRET } from './config/auth-fixture/test-support.ts';
 import { captureLogs, freePort, startFakeJobQueue, UNREACHABLE_DATABASE_URL } from './test-support.ts';
@@ -16,7 +16,7 @@ class FakeProcess extends EventEmitter {
 
 async function start(env: Record<string, string>, github?: typeof fetch) {
   const logs = captureLogs();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const server = await boot({
     env: {
       DATABASE_URL: UNREACHABLE_DATABASE_URL,
@@ -69,7 +69,7 @@ test('an invalid lifetime stops the start by name, with nothing opened', async (
     signals,
     createDb: () => {
       opened = true;
-      return openPgliteDatabase();
+      return freshPgliteDatabase();
     },
     logDestination: logs.destination,
     err: (line) => errors.push(line),

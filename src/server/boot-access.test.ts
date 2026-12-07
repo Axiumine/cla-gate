@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 
 import { expect, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import type * as AppModule from './app.ts';
 import { boot } from './boot.ts';
 import { captureLogs, FakeProcess, freePort, startFakeJobQueue, UNREACHABLE_DATABASE_URL } from './test-support.ts';
@@ -30,7 +30,7 @@ vi.mock('./app.ts', async (importOriginal) => {
 test('boot refuses to start while a route lacks its access declaration: it logs RouteAccessError with every route, exits 1 and listens on nothing', async () => {
   const logs = captureLogs();
   const signals = new FakeProcess();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const env = {
     DATABASE_URL: UNREACHABLE_DATABASE_URL,
     HOST: '127.0.0.1',

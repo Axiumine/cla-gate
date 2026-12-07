@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { boot } from './boot.ts';
 import { SECRET_VARIABLES } from './config/secret-files.ts';
 import { secretDirectory } from './config/secret-fixture/test-support.ts';
@@ -32,7 +32,7 @@ async function everythingSaid(env: Record<string, string>): Promise<string> {
       ...env,
     },
     signals: new FakeProcess(),
-    createDb: () => openPgliteDatabase(),
+    createDb: () => freshPgliteDatabase(),
     createJobQueue: startFakeJobQueue,
     logDestination: logs.destination,
     err: (line) => errors.push(line),

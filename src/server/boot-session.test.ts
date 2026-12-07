@@ -2,11 +2,8 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { expect, onTestFinished, test } from 'vitest';
 import { sessionResponseSchema } from '../shared/auth.ts';
-import { loadMigrationFiles } from './adapters/db/migration-files.ts';
-import { migrate } from './adapters/db/migrator.ts';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
 import { createSessionStore } from './adapters/db/sessions.ts';
-import { MIGRATIONS_DIRECTORY } from './adapters/db/test-support.ts';
+import { migratedPgliteDatabase } from './adapters/db/test-support.ts';
 import { expectedToken } from './adapters/http/auth-fixture/test-support.ts';
 import { boot } from './boot.ts';
 import { AUTH_ENV, TEST_SESSION_SECRET } from './config/auth-fixture/test-support.ts';
@@ -19,8 +16,7 @@ const START = '2026-11-02T10:00:00.000Z';
 
 async function startWithPerson() {
   const clock = new FakeClock(START);
-  const db = await openPgliteDatabase();
-  await migrate(db, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const db = await migratedPgliteDatabase();
   const user = await db
     .insertInto('users')
     .values({ github_id: 1001, login: 'octocat', name: null, avatar_url: null })

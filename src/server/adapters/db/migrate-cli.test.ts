@@ -7,9 +7,8 @@ import type { QueueMigration, QueueMigrationOptions } from '../jobs/migrate-queu
 import { type MigrateCliOptions, runMigrateCli } from './migrate-cli.ts';
 import { loadMigrationFiles, toMigrationFile } from './migration-files.ts';
 import { migrate } from './migrator.ts';
-import { openPgliteDatabase } from './pglite.ts';
 import type { Database } from './schema.ts';
-import { MIGRATIONS_DIRECTORY, writeMigrationDirectory } from './test-support.ts';
+import { freshPgliteDatabase, MIGRATIONS_DIRECTORY, writeMigrationDirectory } from './test-support.ts';
 
 // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_password -- made-up value: the tests prove that the password never reaches the output
 const URL_WITH_PASSWORD = 'postgres://owner:s3cr3t-pw@db.internal:5432/cla';
@@ -35,7 +34,7 @@ function sinks(queueStep: QueueStep = upToDate): {
 const A = { '001_a.sql': 'create table a (id integer);' };
 
 test('it applies the pending migrations, says so, and closes the connection', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { out, err, io } = sinks();
   const directory = await writeMigrationDirectory(A);
   expect(await runMigrateCli({ env: ENV, directory, connect: () => db, ...io })).toBe(0);
@@ -45,7 +44,7 @@ test('it applies the pending migrations, says so, and closes the connection', as
 });
 
 test('with nothing pending it says the database is up to date', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const directory = await writeMigrationDirectory(A);
   await migrate(db, await loadMigrationFiles(directory));
   const { out, io } = sinks();
@@ -54,7 +53,7 @@ test('with nothing pending it says the database is up to date', async () => {
 });
 
 test('several applied migrations are listed in order, separated by a comma and a space', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { out, io } = sinks();
   const directory = await writeMigrationDirectory({ ...A, '002_b.sql': 'create table b (id integer);' });
   expect(await runMigrateCli({ env: ENV, directory, connect: () => db, ...io })).toBe(0);
@@ -63,7 +62,7 @@ test('several applied migrations are listed in order, separated by a comma and a
 
 test('the real migrations apply cleanly through the CLI', async () => {
   const { out, io } = sinks();
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   expect(await runMigrateCli({ env: ENV, directory: MIGRATIONS_DIRECTORY, connect: () => db, ...io })).toBe(0);
   const names = (await loadMigrationFiles(MIGRATIONS_DIRECTORY)).map((file) => file.name);
   expect(out).toEqual([`migrations applied: ${names.join(', ')}`, 'job queues: up to date']);
@@ -72,7 +71,7 @@ test('the real migrations apply cleanly through the CLI', async () => {
 test('the owner connection (MIGRATION_DATABASE_URL) wins over the runtime one (DATABASE_URL)', async () => {
   const owner = 'postgres://owner:owner-pw@db.internal/cla';
   const directory = await writeMigrationDirectory({});
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const connect = vi.fn<NonNullable<MigrateCliOptions['connect']>>(() => db);
   const { io } = sinks();
   await runMigrateCli({ env: { ...ENV, MIGRATION_DATABASE_URL: owner }, directory, connect, ...io });
@@ -80,7 +79,7 @@ test('the owner connection (MIGRATION_DATABASE_URL) wins over the runtime one (D
 });
 
 test('errors on idle pooled connections are reported without a stack', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const connect = vi.fn<NonNullable<MigrateCliOptions['connect']>>(() => db);
   const { err, io } = sinks();
   await runMigrateCli({ env: ENV, directory: await writeMigrationDirectory({}), connect, ...io });
@@ -119,7 +118,7 @@ test('a missing migrations directory fails', async () => {
 });
 
 test('an edited migration fails with its explanation, and the connection is still closed', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   await migrate(db, [toMigrationFile('001_a.sql', 'create table a (id integer, old text);')]);
   const { err, io } = sinks();
   const directory = await writeMigrationDirectory(A);
@@ -170,14 +169,14 @@ test.each([
 
 test('without custom sinks it writes to stdout', async () => {
   const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const directory = await writeMigrationDirectory({});
   expect(await runMigrateCli({ env: ENV, directory, connect: () => db, queueStep: upToDate })).toBe(0);
   expect(stdout.mock.calls).toEqual([['migrations: up to date\n'], ['job queues: up to date\n']]);
 });
 
 test('the queue step runs after the migrations, on the connection of the owner, with its own connection string', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { out, io } = sinks();
   const queueStep = vi.fn<QueueStep>(async () => {
     out.push('queue step');
@@ -196,7 +195,7 @@ test('the queue step runs after the migrations, on the connection of the owner, 
 });
 
 test('errors pg-boss reports on its own connections are reported like those of the pool', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { err, io } = sinks();
   const queueStep: QueueStep = (options: QueueMigrationOptions) => {
     options.onError(new Error('connection reset'));
@@ -207,7 +206,7 @@ test('errors pg-boss reports on its own connections are reported like those of t
 });
 
 test('the queues the step created are listed in order', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const queueStep: QueueStep = () =>
     Promise.resolve({ created: ['evaluate-pr', 'sweep'], updated: [], grants: 'granted' });
   const { out, io } = sinks(queueStep);
@@ -217,7 +216,7 @@ test('the queues the step created are listed in order', async () => {
 });
 
 test('the queues the step brought in line with the definitions (E07-S05) are listed after the created ones, and then the queues are not up to date', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const queueStep: QueueStep = () =>
     Promise.resolve({ created: ['job-dead-letter'], updated: ['evaluate-pr', 'sweep'], grants: 'granted' });
   const { out, io } = sinks(queueStep);
@@ -231,7 +230,7 @@ test('the queues the step brought in line with the definitions (E07-S05) are lis
 });
 
 test('queues that only needed their bounds brought in line say so and are not reported as up to date', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const queueStep: QueueStep = () => Promise.resolve({ created: [], updated: ['sweep'], grants: 'granted' });
   const { out, io } = sinks(queueStep);
   const directory = await writeMigrationDirectory({});
@@ -240,7 +239,7 @@ test('queues that only needed their bounds brought in line say so and are not re
 });
 
 test('without the runtime role the skipped grants are said, on a line of their own', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const queueStep: QueueStep = () => Promise.resolve({ created: [], updated: [], grants: 'skipped' });
   const { out, io } = sinks(queueStep);
   const directory = await writeMigrationDirectory({});
@@ -253,7 +252,7 @@ test('without the runtime role the skipped grants are said, on a line of their o
 });
 
 test('a failing queue step fails the run after the migrations were applied, and the connection is still closed', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const queueStep: QueueStep = () => Promise.reject(new Error('pg-boss could not start'));
   const { out, err, io } = sinks(queueStep);
   const directory = await writeMigrationDirectory(A);
@@ -264,7 +263,7 @@ test('a failing queue step fails the run after the migrations were applied, and 
 });
 
 test('without a queue step given it is the pg-boss one: after the migrations an unreachable database fails the run, with no password', async () => {
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   const { out, err, io } = sinks();
   const owner = { DATABASE_URL: 'postgres://owner:s3cr3t-pw@127.0.0.1:1/cla' };
   expect(

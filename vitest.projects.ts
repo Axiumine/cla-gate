@@ -26,8 +26,9 @@ export const serverProject: TestProjectInlineConfiguration = {
     include: ['src/**/*.test.ts'],
     // The web tests (src/web) run in the `web` project, in jsdom.
     exclude: [...configDefaults.exclude, 'src/web/**'],
-    globalSetup: ['src/server/adapters/db/global-setup.ts'],
-    // PGlite boots a WASM Postgres (about 0.5 s) and CI runners are slow.
+    // The second one writes the data directories every PGlite of the tests starts from, instead of running initdb.
+    globalSetup: ['src/server/adapters/db/global-setup.ts', 'src/server/adapters/db/snapshot-setup/test-support.ts'],
+    // PGlite boots a WASM Postgres (about 0.1 s from a copy, 0.5 s with initdb) and CI runners are slow.
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },
