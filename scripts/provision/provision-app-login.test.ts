@@ -59,6 +59,11 @@ test.each<[string, Record<string, string>, string]>([
   ['a password for cla_app as well', { ...SHARED, CLA_APP_PASSWORD: LOGIN }, ALONE],
   ['a test role as well', { ...SHARED, CLA_TEST_ROLE: 'cla_dev' }, ALONE],
   [
+    'NODE_ENV=production, where it would take the login of a running application',
+    { ...SHARED, NODE_ENV: 'production' },
+    'provision-database: CLA_APP_LOGIN_ROLE is for a server that CI shares and is refused when NODE_ENV=production\n',
+  ],
+  [
     'a password of 15 characters',
     { ...SHARED, CLA_APP_LOGIN_PASSWORD: '123456789012345' },
     'provision-database: CLA_APP_LOGIN_PASSWORD is shorter than 16 characters\n',
@@ -89,11 +94,25 @@ test('on a terminal the password of the login role is asked for, and none for cl
 // eslint-disable-next-line security/detect-non-literal-fs-filename -- test: the fixed path of the SQL file in this repository
 const sqlLines = fs.readFileSync(SQL_FILE, 'utf8').split('\n');
 
-test('in the SQL, only the option takes the login away from cla_app, and it is the only statement that ends a password', () => {
-  expect(sqlLines).toContain("  case when :'app_login' = '' then 'login' else 'nologin' end as app_logs_in");
+/** A line that builds a statement which changes the server. */
+const CHANGE = /format\('(?:create|alter|grant|revoke)\b/;
+
+test('in the SQL, every refusal comes before the first statement that changes anything', () => {
+  const lastRefusal = sqlLines.findLastIndex((line) => line.includes('raise exception'));
+  const firstChange = sqlLines.findIndex((line) => CHANGE.test(line));
+  expect(lastRefusal).toBeGreaterThan(0);
+  expect(firstChange).toBeGreaterThan(lastRefusal);
+});
+
+// A run that fails on the way leaves the application the login it had.
+test('in the SQL, taking the login from cla_app is the last change, one statement with its password', () => {
+  const changes = sqlLines.filter((line) => CHANGE.test(line));
+  expect(changes.at(-1)).toContain("format('alter role %I nologin ");
+  expect(changes.filter((line) => line.includes('nologin'))).toHaveLength(1);
   expect(sqlLines.filter((line) => line.includes('password null'))).toEqual([
-    "    select format('alter role %I password null', :'app') where :'app_login' <> '' and :'app_can_login'::boolean \\gexec",
+    "        case when :'app_can_login'::boolean then 'password null' else '' end) \\gexec",
   ]);
+  expect(sqlLines).toContain("  case when :'app_login' = '' then 'login' else 'nologin' end as app_logs_in");
 });
 
 test('in the SQL, the login role inherits cla_app without SET or ADMIN and gets no database privilege of its own', () => {

@@ -6,7 +6,10 @@
 -- drifted, prints one line per step and never drops anything.
 --
 -- With CLA_APP_LOGIN_ROLE (a server that CI shares) cla_app gets no login and only holds the permissions, and that
--- role logs in and inherits them; a run without it refuses there rather than give cla_app a login back.
+-- role logs in and inherits them; a run without it refuses there rather than give cla_app a login back. A login that
+-- cla_app has is removed by the last statement, so a run that fails earlier leaves the application its old login.
+--
+-- Every refusal comes before the first change: a refused run changes nothing.
 --
 -- Inputs reach this file only through the environment of the psql process (\getenv): the names, and the
 -- passwords. A password is never a -v assignment (argv), a file or a command line. Every identifier is built with
@@ -62,6 +65,7 @@ select
   (:'app_login_password' = '' or :'app_login' <> '') as app_login_password_used,
   :'app_login' = '' or (:'app_password' = '' and :'test_role' = '') as app_login_alone,
   :'app_login' = '' or current_setting('server_version_num')::int >= 160000 as app_login_server_ok,
+  :'app_login' = '' or :'node_env' <> 'production' as app_login_allowed,
   :'app_login' <> '' as login_wanted
 \gset
 
@@ -125,6 +129,11 @@ select
   \warn provision-database: invalid: CLA_APP_LOGIN_ROLE gives cla_app no login: do not set CLA_APP_PASSWORD or CLA_TEST_ROLE with it
   do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
 \endif
+\if :app_login_allowed
+\else
+  \warn provision-database: invalid: CLA_APP_LOGIN_ROLE is for a server that CI shares and is refused when NODE_ENV=production
+  do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
+\endif
 \if :app_login_server_ok
 \else
   \warn provision-database: invalid: CLA_APP_LOGIN_ROLE needs PostgreSQL 16 or later
@@ -137,6 +146,7 @@ select
   exists (select 1 from pg_roles where rolname = :'app') as app_exists,
   :'test_role' <> '' and exists (select 1 from pg_roles where rolname = :'test_role') as test_exists,
   exists (select 1 from pg_roles where rolname = :'app_login') as login_exists,
+  exists (select 1 from pg_roles where rolname = :'app' and rolcanlogin) as app_can_login,
   exists (select 1 from pg_database where datname = :'db') as db_exists,
   coalesce((select pg_get_userbyid(datdba) from pg_database where datname = :'db'), '') as db_owner,
   coalesce((select pg_encoding_to_char(encoding) from pg_database where datname = :'db'), '') as db_encoding,
@@ -148,6 +158,7 @@ select
   not :'owner_exists'::boolean and :'owner_password' = '' as owner_needs_password,
   :'app_login' = '' and not :'app_exists'::boolean and :'app_password' = '' as app_needs_password,
   :'app_login' <> '' and not :'login_exists'::boolean and :'app_login_password' = '' as login_needs_password,
+  :'app_login' <> '' and :'login_exists'::boolean and :'app_can_login'::boolean and :'app_login_password' = '' as takeover_needs_password,
   :'test_role' <> '' and not :'test_exists'::boolean and :'test_password' = '' as test_needs_password
 \gset
 
@@ -167,13 +178,25 @@ select
   \warn provision-database: invalid: role :app_login does not exist and no password was given: set CLA_APP_LOGIN_PASSWORD or CLA_APP_LOGIN_PASSWORD_FILE, or run on a terminal
   do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
 \endif
+\if :takeover_needs_password
+  \warn provision-database: invalid: :app can log in and this run takes that login away: set CLA_APP_LOGIN_PASSWORD, so that the application is left with a login that works
+  do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
+\endif
 
 -- Refusals about what the server already holds.
 select
   :'admin_user' in (:'owner', :'app', :'test_role', :'app_login') as admin_is_role,
   :'db_exists'::boolean and :'db_owner' <> :'owner' as owner_conflict,
   :'db_exists'::boolean and :'db_encoding' <> 'UTF8' as encoding_conflict,
-  -- An existing role is taken as the application login only when it is nothing more than a login.
+  -- cla_app owns nothing (the migrations make cla_owner the owner of every table); this file never reassigns or drops.
+  exists (
+    select 1 from pg_shdepend
+    where refclassid = 'pg_authid'::regclass and deptype = 'o'
+      and refobjid = (select oid from pg_roles where rolname = :'app')
+      and dbid in (0, (select oid from pg_database where datname = :'db'))
+  ) as app_owns,
+  -- An existing role is taken as the application login only when it is nothing more than a login: no other attribute
+  -- and no other membership.
   exists (
     select 1 from pg_roles where rolname = :'app_login'
       and (rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls)
@@ -182,22 +205,61 @@ select
     join pg_roles r on r.oid = m.roleid
     join pg_roles u on u.oid = m.member
     where u.rolname = :'app_login' and r.rolname <> :'app'
-  ) as login_unfit
+  ) as login_unfit,
+  -- Nor with a grant, an object or a policy of its own, in any database. A membership leaves no such dependency.
+  exists (
+    select 1 from pg_shdepend
+    where refclassid = 'pg_authid'::regclass and refobjid = (select oid from pg_roles where rolname = :'app_login')
+  ) as login_holds
 \gset
 
--- A server that CI shares, with or without a development login yet: cla_app has no login and a login role uses it, by
--- INHERIT or by SET. Without CLA_APP_LOGIN_ROLE the role step below would give cla_app a login again. A membership with
--- ADMIN alone (what CREATE ROLE leaves its creator) does not count, nor does the test role this run names. (Before
--- PostgreSQL 16 a grant has neither option to read.)
-\set app_shared false
-select current_setting('server_version_num')::int >= 160000 as grant_options \gset
-\if :grant_options
-  select :'app_login' = '' and exists (
+-- With CLA_APP_LOGIN_ROLE, who else would get something: whoever holds that role would get the application's access, and
+-- whoever inherits cla_app (CI's role, say) gets CONNECT and the application's data. Superusers have both anyway, and the
+-- administrator of this connection administers the roles. (PostgreSQL 16 or later, refused above otherwise.)
+\set login_has_member false
+\set app_inheritor ''
+\set app_inherited false
+\if :login_wanted
+  select exists (
     select 1 from pg_auth_members m
     join pg_roles r on r.oid = m.roleid
     join pg_roles u on u.oid = m.member
-    where r.rolname = :'app' and not r.rolcanlogin and u.rolcanlogin and (m.inherit_option or m.set_option)
-      and u.rolname not in (:'owner', :'test_role')
+    where r.rolname = :'app_login' and (m.inherit_option or m.set_option) and not u.rolsuper and u.rolname <> current_user
+  ) as login_has_member,
+  coalesce((
+    select min(u.rolname::text) from pg_auth_members m
+    join pg_roles r on r.oid = m.roleid
+    join pg_roles u on u.oid = m.member
+    where r.rolname = :'app' and m.inherit_option and not u.rolsuper
+      and u.rolname not in (:'app_login', :'owner', current_user)
+  ), '') as app_inheritor
+  \gset
+  select :'app_inheritor' <> '' as app_inherited \gset
+\endif
+
+-- A server that CI shares, with or without a development login yet: cla_app has no login and a login role uses it, by
+-- INHERIT or by SET, directly or through other roles. Without CLA_APP_LOGIN_ROLE the role step below would give cla_app
+-- a login again. A membership with ADMIN alone (what CREATE ROLE leaves its creator) does not count, nor does the direct
+-- membership of the owner or test role this run names, which the membership step removes. (Before PostgreSQL 16 a grant
+-- has neither option to read.)
+\set app_shared false
+select current_setting('server_version_num')::int >= 160000 as grant_options \gset
+\if :grant_options
+  with recursive holders (oid) as (
+    select m.member from pg_auth_members m
+    join pg_roles r on r.oid = m.roleid
+    join pg_roles u on u.oid = m.member
+    where r.rolname = :'app' and not r.rolcanlogin and (m.inherit_option or m.set_option)
+      and u.rolname not in (:'owner', :'test_role', current_user)
+    union
+    select m.member from pg_auth_members m
+    join holders h on m.roleid = h.oid
+    where m.inherit_option or m.set_option
+  )
+  select :'app_login' = '' and exists (
+    select 1 from holders h
+    join pg_roles u on u.oid = h.oid
+    where u.rolcanlogin and not u.rolsuper and u.rolname <> current_user
   ) as app_shared
   \gset
 \endif
@@ -218,8 +280,24 @@ select current_setting('server_version_num')::int >= 160000 as grant_options \gs
   \warn provision-database: conflict: the existing database does not use the UTF8 encoding, which cannot be changed
   do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
 \endif
+\if :app_owns
+  \warn provision-database: conflict: :app owns objects (or a database): refusing to continue, reassign them to :owner or drop them first
+  do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
+\endif
 \if :login_unfit
   \warn provision-database: conflict: :app_login has more than a login (an attribute or another membership): name a role of its own as CLA_APP_LOGIN_ROLE
+  do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
+\endif
+\if :login_holds
+  \warn provision-database: conflict: :app_login holds grants or owns objects of its own: name a role of its own as CLA_APP_LOGIN_ROLE
+  do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
+\endif
+\if :login_has_member
+  \warn provision-database: conflict: another role is a member of :app_login and would get the access of the application: revoke that membership
+  do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
+\endif
+\if :app_inherited
+  \warn provision-database: conflict: :app_inheritor inherits :app: only CLA_APP_LOGIN_ROLE may, revoke it or grant it with INHERIT FALSE
   do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
 \endif
 \if :app_shared
@@ -227,9 +305,26 @@ select current_setting('server_version_num')::int >= 160000 as grant_options \gs
   do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
 \endif
 
+-- The last refusal: a schema pgboss of another owner can only be seen from inside the database, so look there and come
+-- back. It is last so that no other refusal depends on a connection to that database.
+\set pgboss_conflict false
+\if :db_exists
+  select current_database() as admin_db \gset
+  \connect :db
+  set client_min_messages = warning;
+  select exists (select 1 from pg_namespace where nspname = 'pgboss' and pg_get_userbyid(nspowner) <> :'owner') as pgboss_conflict
+  \gset
+  \connect :admin_db
+  set client_min_messages = warning;
+\endif
+\if :pgboss_conflict
+  \warn provision-database: conflict: refusing to change the owner of the existing schema pgboss
+  do $$ begin raise exception 'provisioning refused, nothing was changed'; end $$;
+\endif
+
 -- ------------------------------------------------------------------------------------------------------ roles
 -- Both application roles: LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS, corrected when they exist.
--- With CLA_APP_LOGIN_ROLE cla_app is NOLOGIN instead, and a login it had goes together with its password.
+-- With CLA_APP_LOGIN_ROLE cla_app is NOLOGIN instead; an existing cla_app is changed by the last step of this file.
 
 select
   exists (
@@ -240,7 +335,6 @@ select
     select 1 from pg_roles where rolname = :'app'
       and not (rolcanlogin = (:'app_login' = '') and not rolsuper and not rolcreatedb and not rolcreaterole and not rolreplication and not rolbypassrls)
   ) as app_drift,
-  exists (select 1 from pg_roles where rolname = :'app' and rolcanlogin) as app_can_login,
   case when :'app_login' = '' then 'login' else 'nologin' end as app_logs_in
 \gset
 
@@ -256,12 +350,15 @@ select
   \echo role :owner: created
 \endif
 \if :app_exists
-  \if :app_drift
-    select format('alter role %I password null', :'app') where :'app_login' <> '' and :'app_can_login'::boolean \gexec
-    select format('alter role %I %s nosuperuser nocreatedb nocreaterole noreplication nobypassrls', :'app', :'app_logs_in') \gexec
-    \echo role :app: updated
+  \if :login_wanted
+    -- Nothing yet: the application may be using this login, and its new one is not ready.
   \else
-    \echo role :app: unchanged
+    \if :app_drift
+      select format('alter role %I login nosuperuser nocreatedb nocreaterole noreplication nobypassrls', :'app') \gexec
+      \echo role :app: updated
+    \else
+      \echo role :app: unchanged
+    \endif
   \endif
 \else
   select format('create role %I %s nosuperuser nocreatedb nocreaterole noreplication nobypassrls', :'app', :'app_logs_in') \gexec
@@ -359,6 +456,7 @@ where r.rolname in (:'owner', :'app', :'test_role') and u.rolname in (:'owner', 
   where r.rolname = :'app' and u.rolname = :'app_login'
   \gset
   \if :login_membership_drift
+    begin;
     select format('revoke %I from %I granted by %I', r.rolname, u.rolname, pg_get_userbyid(m.grantor))
     from pg_auth_members m
     join pg_roles r on r.oid = m.roleid
@@ -366,6 +464,7 @@ where r.rolname in (:'owner', :'app', :'test_role') and u.rolname in (:'owner', 
     where r.rolname = :'app' and u.rolname = :'app_login'
     \gexec
     select format('grant %I to %I with admin false, inherit true, set false', :'app', :'app_login') \gexec
+    commit;
     \echo role :app_login membership of :app: updated
   \else
     \echo role :app_login membership of :app: unchanged
@@ -380,28 +479,28 @@ where r.rolname in (:'owner', :'app', :'test_role') and u.rolname in (:'owner', 
   \echo database :db: created
 \endif
 
--- PUBLIC holds no privilege on the database, cla_app only CONNECT, and the test role nothing. The owner needs no grant,
--- and the application login none of its own: it inherits cla_app's.
+-- PUBLIC holds no privilege on the database, cla_app only CONNECT, and the test role nothing. The owner needs no grant.
+-- In one transaction: cla_app is never left without CONNECT.
 select exists (
     select 1 from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
     where d.datname = :'db' and (a.grantee = 0
       or (a.grantee = (select oid from pg_roles where rolname = :'app') and a.privilege_type <> 'CONNECT')
-      or (:'test_role' <> '' and a.grantee = (select oid from pg_roles where rolname = :'test_role'))
-      or a.grantee = (select oid from pg_roles where rolname = :'app_login'))
+      or (:'test_role' <> '' and a.grantee = (select oid from pg_roles where rolname = :'test_role')))
   ) or not exists (
     select 1 from pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
     where d.datname = :'db' and a.grantee = (select oid from pg_roles where rolname = :'app') and a.privilege_type = 'CONNECT'
   ) as database_drift
 \gset
 \if :database_drift
+  begin;
   select format('revoke all on database %I from public', :'db') \gexec
   select format('revoke all on database %I from %I', :'db', :'app') \gexec
   select format('grant connect on database %I to %I', :'db', :'app') \gexec
-  select format('revoke all on database %I from %I', :'db', :'app_login') where :'app_login' <> '' \gexec
   select :'test_role' <> '' as test_revoke \gset
   \if :test_revoke
     select format('revoke all on database %I from %I', :'db', :'test_role') \gexec
   \endif
+  commit;
   \echo database :db access: updated
 \else
   \echo database :db access: unchanged
@@ -410,39 +509,8 @@ select exists (
 -- ------------------------------------------------------------------------------------- inside the database
 \connect :db
 
--- cla_app owns nothing (the migrations make cla_owner the owner of every table) and this file never reassigns or drops.
-select count(*) > 0 as app_owns
-from pg_shdepend
-where refclassid = 'pg_authid'::regclass and deptype = 'o'
-  and refobjid = (select oid from pg_roles where rolname = :'app')
-  and dbid in (0, (select oid from pg_database where datname = current_database()))
+select exists (select 1 from pg_namespace where nspname = 'pgboss') as pgboss_exists
 \gset
-\if :app_owns
-  \warn provision-database: conflict: :app owns objects (or a database): refusing to continue, reassign them to :owner or drop them first
-  do $$ begin raise exception 'provisioning refused, the earlier steps were applied'; end $$;
-\endif
-select count(*) > 0 as login_owns
-from pg_shdepend
-where refclassid = 'pg_authid'::regclass and deptype = 'o'
-  and refobjid = (select oid from pg_roles where rolname = :'app_login')
-  and dbid in (0, (select oid from pg_database where datname = current_database()))
-\gset
-\if :login_owns
-  \warn provision-database: conflict: :app_login owns objects (or a database): refusing to continue, reassign them to :owner or drop them first
-  do $$ begin raise exception 'provisioning refused, the earlier steps were applied'; end $$;
-\endif
-
-select
-  exists (select 1 from pg_namespace where nspname = 'pgboss') as pgboss_exists,
-  coalesce((select pg_get_userbyid(nspowner) from pg_namespace where nspname = 'pgboss'), '') as pgboss_owner
-\gset
-\if :pgboss_exists
-  select :'pgboss_owner' <> :'owner' as pgboss_conflict \gset
-  \if :pgboss_conflict
-    \warn provision-database: conflict: refusing to change the owner of the existing schema pgboss
-    do $$ begin raise exception 'provisioning refused, the earlier steps were applied'; end $$;
-  \endif
-\endif
 
 -- PUBLIC has no CREATE on schema public (the default of PostgreSQL 15 and later, an explicit revoke before) and neither has cla_app.
 select exists (
@@ -507,4 +575,18 @@ select not :'app_usage'::boolean or :'app_create'::boolean or not :'tables_ok'::
   \echo schema pgboss access: updated
 \else
   \echo schema pgboss access: unchanged
+\endif
+
+-- CLA_APP_LOGIN_ROLE, last of all: the application's own login is ready, so cla_app can give up its login, in one
+-- statement with its password.
+\if :login_wanted
+  \if :app_exists
+    \if :app_drift
+      select format('alter role %I nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls %s', :'app',
+        case when :'app_can_login'::boolean then 'password null' else '' end) \gexec
+      \echo role :app: updated
+    \else
+      \echo role :app: unchanged
+    \endif
+  \endif
 \endif

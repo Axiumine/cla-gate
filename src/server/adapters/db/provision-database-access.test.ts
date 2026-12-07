@@ -454,7 +454,7 @@ realPostgresRolesOnly(
     }
     await c.admin.query('alter role cla_app login');
     await c.admin.query(`grant cla_app to ${login} with inherit true, set true`);
-    expect(steps(c.run({ CLA_APP_LOGIN_ROLE: login }).stdout)).toEqual(
+    expect(steps(c.run(shared(login)).stdout)).toEqual(
       expect.arrayContaining(['role cla_app: updated', `role ${login} membership of cla_app: updated`]),
     );
     expect(await c.query(ROLE_FLAGS, 'postgres', [['cla_app']])).toEqual([

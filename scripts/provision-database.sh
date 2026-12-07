@@ -17,14 +17,15 @@
 #                   test databases (E19-S10). Refused when NODE_ENV=production.
 #   Shared server   CLA_APP_LOGIN_ROLE with CLA_APP_LOGIN_PASSWORD (or _FILE), for a server whose cla_app must not log in
 #                   because CI shares it (docs/ci-runners.md): cla_app only holds the permissions (a login it had is
-#                   removed, with its password) and the named role logs in and inherits them. Name it on every run: where
+#                   removed, with its password, by the last step) and the named role logs in and inherits them. That role
+#                   must be a plain login of its own, and nobody else may inherit cla_app. Name it on every run: where
 #                   cla_app has no login and a login role uses it, a run without it is refused (exit 3). Not with
-#                   CLA_APP_PASSWORD or CLA_TEST_ROLE. PostgreSQL 16 or later.
+#                   CLA_APP_PASSWORD or CLA_TEST_ROLE, and not when NODE_ENV=production. PostgreSQL 16 or later.
 #   SQL file        provision-database.sql next to this script, or the file CLA_PROVISION_SQL names. The compose stacks
 #                   (E19-S04) mount this script into the image's /docker-entrypoint-initdb.d/, which runs every .sql
 #                   file it finds there by itself, so the SQL file sits elsewhere and this variable says where.
 #   Exit codes      0 done, 2 invalid input, 3 refused because of a conflict (a database that has another owner), 4 no
-#                   connection, no usable psql or an SQL error.
+#                   connection, no usable psql or an SQL error. A run that exits 2 or 3 changed nothing.
 #
 # Secrets: the administrator password and the role passwords reach psql only through its environment (libpq and \getenv
 # in scripts/provision-database.sql), never through argv, a file, a -v assignment, tracing or psql's history. This script
@@ -180,6 +181,9 @@ if [ -z "$CLA_APP_LOGIN_ROLE" ] && [ -n "$CLA_APP_LOGIN_PASSWORD" ]; then
 fi
 if [ -n "$CLA_APP_LOGIN_ROLE" ] && { [ -n "$CLA_APP_PASSWORD" ] || [ -n "$CLA_TEST_ROLE" ]; }; then
   refuse_input 'CLA_APP_LOGIN_ROLE gives cla_app no login: do not set CLA_APP_PASSWORD or CLA_TEST_ROLE with it'
+fi
+if [ -n "$CLA_APP_LOGIN_ROLE" ] && [ "${NODE_ENV-}" = production ]; then
+  refuse_input 'CLA_APP_LOGIN_ROLE is for a server that CI shares and is refused when NODE_ENV=production'
 fi
 
 if [ -t 0 ]; then
