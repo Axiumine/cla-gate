@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { createHash } from 'node:crypto';
+import { openAsBlob } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,9 +10,10 @@ import { expect, inject, onTestFinished, test } from 'vitest';
 import { z } from 'zod';
 import { loadMigrationFiles, MigrationError } from '../migration-files.ts';
 import { migrate } from '../migrator.ts';
-import { openPgliteDatabase } from '../pglite.ts';
+import { createPgliteClient, openPgliteDatabase, pgliteDatabase } from '../pglite.ts';
 import type { Database } from '../schema.ts';
-import setup, { MIGRATIONS_DIRECTORY, writePgliteSnapshots } from '../snapshot-build/test-support.ts';
+import { buildPgliteSnapshots } from '../snapshot-build/test-support.ts';
+import setup, { MIGRATIONS_DIRECTORY, writePgliteSnapshots } from '../snapshot-setup/test-support.ts';
 import { seedTenant, writeMigrationDirectory } from '../test-support.ts';
 import { freshPgliteDatabase, migratedPgliteDatabase, openMigratedCopy } from './test-support.ts';
 
@@ -146,6 +148,18 @@ test('the global setup hands the tests both data directories, in .vitest, and it
   expect(await digest(empty)).not.toBe(await digest(migrated));
   await teardown();
   await expect(digest(empty)).rejects.toThrow('ENOENT');
+});
+
+// The setup runs the build in a process of its own, which coverage cannot see: the build itself is checked here.
+test('the build writes the data directory right after initdb and again once migrated', async () => {
+  const directory = await temporaryDirectory();
+  const snapshots = { empty: path.join(directory, 'empty.tar'), migrated: path.join(directory, 'migrated.tar') };
+  await buildPgliteSnapshots(snapshots, await writeMigrationDirectory(FIRST));
+  const schema = await writeMigrationDirectory(FIRST);
+  const migrated = await closing(openMigratedCopy(snapshots.migrated, schema));
+  expect((await migrated.introspection.getTables()).map((table) => table.name)).toEqual(['one', 'schema_migrations']);
+  const empty = await closing(pgliteDatabase(createPgliteClient({ loadDataDir: await openAsBlob(snapshots.empty) })));
+  expect(await empty.introspection.getTables()).toEqual([]);
 });
 
 test('a migration that fails leaves no data directory behind', async () => {

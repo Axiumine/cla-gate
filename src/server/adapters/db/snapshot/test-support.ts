@@ -7,10 +7,10 @@ import { loadMigrationFiles } from '../migration-files.ts';
 import { migrate } from '../migrator.ts';
 import { createPgliteClient, pgliteDatabase } from '../pglite.ts';
 import type { Database } from '../schema.ts';
-import { MIGRATIONS_DIRECTORY } from '../snapshot-build/test-support.ts';
+import { MIGRATIONS_DIRECTORY } from '../snapshot-setup/test-support.ts';
 
 // How a test gets a PGlite of its own: a new instance on its own copy of a data directory the global setup prepared
-// (`../snapshot-build/test-support.ts`), so nothing a test does can reach another one (`snapshot.test.ts` proves it).
+// (`../snapshot-setup/test-support.ts`), so nothing a test does can reach another one (`snapshot.test.ts` proves it).
 // `../test-support.ts` re-exports everything here. This file registers no hook, so a `vi.mock` factory may import it too.
 
 async function openFrom(archive: string): Promise<Kysely<Database>> {

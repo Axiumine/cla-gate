@@ -13,7 +13,7 @@ import { migrate } from './migrator.ts';
 import { createPgDatabase } from './pg.ts';
 import type { Database } from './schema.ts';
 import { freshPgliteDatabase } from './snapshot/test-support.ts';
-import { MIGRATIONS_DIRECTORY } from './snapshot-build/test-support.ts';
+import { MIGRATIONS_DIRECTORY } from './snapshot-setup/test-support.ts';
 
 // The ONE way tests get a database. With DATABASE_URL set (see global-setup.ts) every test runs on a real Postgres, and
 // otherwise on in-memory PGlite, so the same suite proves both. A test file shares one connection and gets a clean
