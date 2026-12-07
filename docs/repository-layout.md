@@ -343,7 +343,7 @@ Items marked (planned) do not exist yet.
 │                                report, cli) and tests; a port of the Python tool; README.md describes the tool
 ├── scripts/ci/                  CI helpers, run natively: free-port, postgres (start/stop the CI database container),
 │                                check-runners (the workflow guard), caddy.ts (`yarn ci:caddy`, validates docker/Caddyfile in a throw-away container, E19-S05), smoke.ts (`yarn ci:smoke stop`), install-trivy (the pinned Trivy release for the `trivy` job); logic and tests in lib/ (caddy-cli, caddy-run, caddy-deps, trivy-install)
-├── scripts/dev/                 db.ts: local database on a random port (up, down, url, run); dev.ts: the Fastify and Vite dev servers (`yarn dev`); install-hooks.ts: the postinstall; logic and tests in lib/
+├── scripts/dev/                 db.ts: local database on a random port (up, down, url, run); dev.ts: the Fastify and Vite dev servers (`yarn dev`); install-hooks.ts: the postinstall; pre-push.ts: the pre-push hook, the push gate except for a promotion to testing or main; logic and tests in lib/
 ├── scripts/web/                 the web wiring: eslint-config.ts (the inline-text and Web Storage rules), theme-init-build.ts (bundles /theme-init.js),
 │                                test-support.ts, and the tests: vite-build.test.ts (builds the SPA and judges the output), vite-config, wiring,
 │                                serving-wiring, theme-wiring, theme-init-build, zod-jitless and biome
@@ -355,8 +355,10 @@ Items marked (planned) do not exist yet.
 ├── tests/smoke/                 the scenarios of the container smoke test (boot, compose files, hardening, roles, configured mode, failure, backup, TLS)
 ├── LICENSE                      AGPL-3.0-only
 ├── rules/                       Semgrep rules cache, created by `yarn semgrep:rules` (git-ignored, never committed)
-├── .github/workflows/ci.yml     jobs static, coverage, postgres, semgrep, trivy, mutation, e2e, caddy, container, leaks (self-hosted runners)
-│                                and qodana (GitHub-hosted, required, fails closed); .github/dependabot.yml
+├── .github/workflows/ci.yml     the pull request stage: static, coverage-shard and coverage; .github/dependabot.yml
+├── .github/workflows/integration.yml  push to dev: postgres-shard and postgres, e2e, caddy, container
+├── .github/workflows/candidate.yml    push to testing: semgrep, trivy, leaks and qodana (GitHub-hosted, fails closed)
+├── .github/workflows/mutation.yml     the mutation gate: by hand and on v* tags
 ├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the required job `codeql`,
 │                                all GitHub-hosted
 ├── .github/workflows/scorecard.yml  OpenSSF Scorecard, published to api.scorecard.dev (README badge), GitHub-hosted

@@ -57,8 +57,8 @@ Database: PostgreSQL on **`postgres.gio.lan`**. Never run Docker, directly or by
 
 ## Branch protection
 
-- Every change is a PR into `dev` whose checks pass; `main` only takes a green `dev`.
-- Required checks: `static`, `coverage`, `qodana` and `codeql` (exact job names; renaming one breaks the rule; `qodana` fails closed).
-- Flow, emergency unblock, commit policy, when a job may become required (`leaks` never): [`CONTRIBUTING.md`](CONTRIBUTING.md); runners and fork approval: [`docs/ci-runners.md`](docs/ci-runners.md).
+- Every change is a PR into `dev`; `testing`, then `main`, only fast-forward to a green commit.
+- Required checks: on dev `static`, `coverage`, `codeql`; on testing `postgres`, `e2e`; on main `semgrep`, `trivy`, `qodana`, `leaks` (exact job names; `qodana` fails closed).
+- Flow, emergency unblock, commit policy: [`CONTRIBUTING.md`](CONTRIBUTING.md); runners, fork approval: [`docs/ci-runners.md`](docs/ci-runners.md).
 
 A changed decision updates the owning document above in the same PR.

@@ -160,7 +160,8 @@ function listEndpoint(seen: Seen[], serve: ServeRepositories, answers: readonly 
       headers: Object.fromEntries(info.request.headers),
       text: '',
     });
-    return await serve.byRequest({
+    // No `await`: the answer is a response or a promise of one, and an async function passes either on.
+    return serve.byRequest({
       url: new URL(info.request.url),
       installationId: Number(info.params['installationId']),
     });

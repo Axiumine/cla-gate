@@ -55,7 +55,7 @@
     "db:url": "node scripts/dev/db.ts url",
     "db:down": "node scripts/dev/db.ts down",
     "db:migrate": "node scripts/dev/db.ts run owner -- node src/server/migrate.ts",
-    "gate": "lefthook run pre-push --all-files"
+    "gate": "lefthook run gate --all-files"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

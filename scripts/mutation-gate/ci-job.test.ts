@@ -6,13 +6,13 @@ import { expect, test } from 'vitest';
 import { z } from 'zod';
 import { exists, expression, findOnPath, readText, writeExecutable } from '../ci/lib/test-support.ts';
 import { tempDir } from '../code-caps/test-support.ts';
-import { ciJob, ciTextOnSharedRunners, ROOT, repoText } from '../semgrep-rules/test-support.ts';
+import { ciJob, ciTextOnSharedRunners, MUTATION_WORKFLOW, ROOT, repoText } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
 import { SHARD_NAMES } from './shards.ts';
 import { ALWAYS_GATE, GATE } from './test-support.ts';
 
-// E20-S04 and E20-S05: the `mutation` job of .github/workflows/ci.yml, one matrix job per shard (the server shards and the
-// scripts scope), the manual trigger that can pick one shard, and the steps that decide on --force run for real in bash
+// E20-S04 and E20-S05: the `mutation` job of .github/workflows/mutation.yml, one matrix job per shard (the server shards
+// and the scripts scope), the manual trigger that can pick one shard, and the steps that decide on --force run for real in bash
 // against a stub yarn. The shards themselves are tested in shards.test.ts; when the job runs, its permissions and the skip
 // decision (the `decide` step and the gate on every step after it) are pinned in skip-job.test.ts.
 
@@ -24,7 +24,7 @@ const RUN = 'Mutation tests';
 const CHECK_BEFORE_SAVE = 'Check the Stryker incremental file before the save';
 const SAVE = 'Save the Stryker incremental file';
 const UPLOAD = 'Upload the mutation report';
-const ciText = repoText('.github/workflows/ci.yml');
+const ciText = repoText(MUTATION_WORKFLOW);
 const SHARD = expression('matrix.shard');
 
 /** A step of the job by name (the failure names it). */
@@ -50,9 +50,9 @@ const workflow = z
           }),
         }),
       }),
-      schedule: z.array(z.object({ cron: z.string() })),
+      schedule: z.never().optional(),
     }),
-    concurrency: z.object({ group: z.string(), 'cancel-in-progress': z.string() }),
+    concurrency: z.object({ group: z.string(), 'cancel-in-progress': z.boolean() }),
     jobs: z.object({
       mutation: z.object({
         strategy: z
@@ -65,7 +65,7 @@ const workflow = z
       }),
     }),
   })
-  .parse(yamlOf('.github/workflows/ci.yml'));
+  .parse(yamlOf(MUTATION_WORKFLOW));
 const { strategy } = workflow.jobs.mutation;
 
 /** The files that `hashFiles(...)` of a cache key lists. */
@@ -79,9 +79,9 @@ function quoted(file: string): string {
   return `'${file}'`;
 }
 
-test('the job is named after its shard, waits for static, runs on the shared self-hosted runners and may take five hours', () => {
+test('the job is named after its shard, waits for no job, runs on the shared self-hosted runners and may take five hours', () => {
   expect(job.name).toBe(`mutation (${SHARD})`);
-  expect(job.needs).toBe('static');
+  expect(job.needs).toBeUndefined();
   expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'cla-ci']);
   // 300 is the cap the runner guard (rule R4, scripts/ci/lib/runner-rules.ts) gives this job and no other: the initial test
   // run of a shard is up to 240 minutes (stryker.config.mjs, which has the arithmetic and the measurements of the nightly run
@@ -100,12 +100,11 @@ test('the matrix runs every shard, one failed shard does not stop the others, an
   expect(ciText).toMatch(/max-parallel: 1\n/);
 });
 
-test('max-parallel limits one workflow run, not the repository, and the documents say so and name the overlap of tag and manual runs', () => {
-  // The group is per event and ref (and a pull request is the only run that cancels): a tag and a manual run
-  // are different groups, each with its own matrix of one shard at a time. A push to main does not run the job any more
-  // (skip-job.test.ts), so it no longer holds its group for hours, and the consequence that followed from that is gone.
-  expect(workflow.concurrency.group).toBe(`ci-${expression('github.event_name')}-${expression('github.ref')}`);
-  expect(workflow.concurrency['cancel-in-progress']).toBe(expression("github.event_name == 'pull_request'"));
+test('max-parallel limits one workflow run, not the repository, and the documents say so and name the overlap of runs on two branches', () => {
+  // The group is per event and ref and cancels nothing: a tag and manual runs on two branches are different groups, each
+  // with its own matrix of one shard at a time. A manual run never drops the pending run of a tag.
+  expect(workflow.concurrency.group).toBe(`mutation-${expression('github.event_name')}-${expression('github.ref')}`);
+  expect(workflow.concurrency['cancel-in-progress']).toBe(false);
   const runners = readText('docs/ci-runners.md');
   const row = runners.split('\n').find((line) => line.startsWith('| `mutation`')) ?? '';
   expect(row).toContain('one workflow run holds the one runner with at most one shard at a time');
@@ -115,9 +114,9 @@ test('max-parallel limits one workflow run, not the repository, and the document
   expect(ciText).toContain('it limits one workflow run, not the repository');
   const risk =
     runners.split('\n').find((line) => line.startsWith('- **The mutation matrix and the shared runners')) ?? '';
-  expect(risk).toContain('a `v*` tag push and a manual run are different groups and can overlap');
+  expect(risk).toContain('manual runs on two branches are different groups and can overlap');
   expect(risk).toContain('overlapping runs queue for the one runner that carries `cla-ci`');
-  expect(risk).toContain('A push to `main` does not run the `mutation` job');
+  expect(risk).toContain('Only a `v*` tag and a manual run start the `mutation` job');
   for (const stale of [
     'the next push waits as the pending run',
     'a third push replaces that pending run',
@@ -142,13 +141,20 @@ test('the matrix is every shard of shards.ts, or the one shard a manual run pick
   expect(job.steps.filter((each) => (each.run ?? '').includes('inputs.shard'))).toEqual([]);
 });
 
-test('a manual run has a force input that defaults to false, a shard choice that defaults to all, and the weekly schedule exists', () => {
+test('a manual run has a force input that defaults to false and a shard choice that defaults to all; a v* tag starts it too, nothing else', () => {
   const { force, shard } = workflow.on.workflow_dispatch.inputs;
   expect(force).toMatchObject({ type: 'boolean', default: false });
   expect(force.description).not.toBe('');
   expect(shard).toMatchObject({ type: 'choice', default: 'all' });
   expect(shard.description).not.toBe('');
-  expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * 0' }]);
+  expect(workflow.on.schedule).toBeUndefined();
+  expect(Object.keys(z.object({ on: z.record(z.string(), z.unknown()) }).parse(yamlOf(MUTATION_WORKFLOW)).on)).toEqual([
+    'push',
+    'workflow_dispatch',
+  ]);
+  expect(z.object({ on: z.object({ push: z.unknown() }) }).parse(yamlOf(MUTATION_WORKFLOW)).on.push).toEqual({
+    tags: ['v*'],
+  });
 });
 
 test('the shard choice offers all and every shard, in the order of shards.ts, so GitHub refuses anything else', () => {

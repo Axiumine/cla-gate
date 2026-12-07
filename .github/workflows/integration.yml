@@ -1,0 +1,567 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Giovanni Manzoni
+#
+# The integration stage: every push to dev, which is every merged pull request. These checks need Docker, a database or a
+# browser. Nothing here repeats what the pull request ran (ci.yml, codeql.yml), and nothing here runs again when the same
+# commit reaches testing or main (CONTRIBUTING.md, "Branches"). `postgres` and `e2e` are the exact job names that `testing`
+# requires: a fast-forward of `testing` to a commit of dev needs both green on that commit.
+#
+# A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
+# right after the checkout unless the ref is refs/heads/dev (the step `Require the stage branch`; `postgres` fails with its
+# shards): a commit that never reached dev does not collect these checks by mistake.
+#
+# Runners: the jobs that run code of the repository run on the shared self-hosted runner, the literal list
+# [self-hosted, Linux, X64, cla-ci]; the closing job `postgres` only reads a result and runs on ubuntu-24.04.
+# docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
+#
+# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
+# clean checkout, no sudo, tool state kept in the runner's temp directory, a unique container name per run, cleanup in
+# an `if: always()` step, and no git hooks (the root postinstall skips `lefthook install` when CI is set: a hook in a
+# persistent workspace would fail the next run's checkout once node_modules is gone).
+#
+# Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
+# No secrets, no pull_request_target, and no untrusted input is interpolated into a `run:` block.
+name: Integration
+
+on:
+  push:
+    branches: [dev]
+  # A run by hand, for a person who asks for one: on dev only (every job fails elsewhere).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Another prefix than the other workflows': groups are repository-wide. A run in progress is not cancelled. GitHub keeps one
+# pending run per group, so of several merges in a row the newest waits and the ones between are dropped: those commits have no
+# checks and cannot be promoted, the newest one can.
+concurrency:
+  group: integration-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  YARN_ENABLE_TELEMETRY: "0"
+
+jobs:
+  # The unit tests again, against a real PostgreSQL 18 server instead of PGlite, so a difference between the two shows up
+  # here. The required check of `testing` is `postgres`, the job after this one. No `services:` block:
+  # that would publish the database on a fixed port (5432) of the shared host. scripts/ci/postgres.ts starts the pinned
+  # image on a random free port above 32768, bound to 127.0.0.1 only, with a per-run random password (masked) and a
+  # per-run container name, and exports DATABASE_URL for the next step. The Vitest globalSetup then creates a throw-away
+  # `cla_test_<hex>` database (the postgres user may), runs the tests in it (one file at a time, one connection
+  # per file) and drops it afterwards. The last step removes the container even when the job failed or was cancelled.
+  # Coverage is measured by the `coverage` job, not here.
+  # E20-S03: the suite runs with REQUIRE_REAL_POSTGRES=1, so a test that needs a real server (realPostgresOnly in
+  # src/server/adapters/db/test-support.ts) fails here instead of being skipped when the database is missing, and with
+  # CLA_ROLE_TESTS=1, which lets the tests that create or alter cluster-wide roles run: the server is this job's own
+  # disposable container, so no other database is touched. The server version goes to the job summary before the tests.
+  # Four shards (`vitest run --shard=i/4`, a stable quarter of the test files each), `fail-fast: false`, each with a
+  # PostgreSQL container of its own: the whole suite (one file at a time on a real server) took 20 minutes on
+  # `srv1-gio-home-github-ci` for 17 000 tests (2026-11-04) and was cancelled at 60 on `app1-gio-home-github-ci`, about four
+  # times slower, with 26 000 tests (2026-11-06, pull request 41), so a quarter of it is meant to stay near 35 minutes there. The timeout stays 60, the most
+  # the runner guard allows besides `mutation`. Two shards on one host at once do not collide: the container name is
+  # `cla-pg-<run id>-<attempt>-<8 random hex digits>` (a taken name makes `start` fail and never touches the other
+  # container), the port is a random free one that is probed and retried, and the database lives inside the container. The
+  # name of a leg is `postgres shard (i/4)`; none of them is a required check.
+  postgres-shard:
+    name: postgres shard (${{ matrix.index }}/4)
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    timeout-minutes: 60
+    strategy:
+      # One failed shard says nothing about the others.
+      fail-fast: false
+      matrix:
+        index: [1, 2, 3, 4]
+    steps:
+      # Fails fast, before anything is downloaded, when the runner lacks what the job needs. Also the first look at a
+      # runner's capabilities (docs/ci-runners.md, Known unknowns): the log shows who runs here and how much room is left.
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::the Docker daemon is not reachable by $(id -un): install Docker or add the runner user to the docker group (docs/ci-runners.md)"
+            exit 1
+          fi
+          echo "docker server $(docker version --format '{{.Server.Version}}')"
+      # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
+      # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
+      # temp directory, which the runner cleans, not in the shared home directory or /tmp.
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Enable Corepack
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" corepack@0.36.0
+          "$prefix/bin/corepack" enable --install-directory "$prefix/bin"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Restore the Yarn cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Start PostgreSQL 18 (random free loopback port)
+        run: yarn ci:postgres start
+      # The container name comes from the start step, never from the event. psql runs inside that container, over the
+      # socket the official image trusts, so no password is involved.
+      - name: Record the server version in the job summary
+        shell: bash
+        run: |
+          set -eu
+          version=$(docker exec "$CLA_PG_CONTAINER" psql --username postgres --no-psqlrc --tuples-only --no-align --command 'select version()')
+          echo "$version"
+          {
+            echo '### PostgreSQL server'
+            echo
+            echo '```'
+            echo "$version"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Tests against PostgreSQL 18 (this shard)
+        run: yarn test --shard="$SHARD/4"
+        env:
+          REQUIRE_REAL_POSTGRES: "1"
+          CLA_ROLE_TESTS: "1"
+          SHARD: ${{ matrix.index }}
+      # CLA_PG_CONTAINER is exported by the start step before docker runs, so a failed start is cleaned up as well, and
+      # a job that never got that far (a failed checkout) skips this step.
+      - name: Remove the PostgreSQL container
+        if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
+        run: yarn ci:postgres stop
+
+  # The one stable name for the four legs above: the required check of `testing` (CONTRIBUTING.md, Branches). A matrix reports
+  # one check per leg, and a required name that no job reports blocks every promotion. It runs always() and reads the result of
+  # the matrix, because a job that needs another is skipped when that one fails or is cancelled, and a skipped required check
+  # counts as passing (scripts/ci-contract/). It checks out nothing and runs no code of the repository, so it needs no shared
+  # runner and does not queue for one.
+  postgres:
+    name: postgres
+    needs: postgres-shard
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every shard to have passed
+        shell: bash
+        env:
+          SHARDS_RESULT: ${{ needs.postgres-shard.result }}
+        run: |
+          set -eu
+          if [ "${SHARDS_RESULT:-}" != "success" ]; then
+            echo "::error title=PostgreSQL::the postgres shards ended as '${SHARDS_RESULT:-}', not 'success', so the check fails"
+            exit 1
+          fi
+          echo "every PostgreSQL shard passed"
+
+  # Browser tests (E20-S06), `yarn e2e` against the built server on a migrated PostgreSQL 18. A required check of `testing`
+  # (the maintainer's stage allocation, 2026-12-06). There is no job-level `container:`
+  # and no `services:` (docs/ci-runners.md, rule R7): scripts/ci/postgres.ts starts the database and scripts/ci/e2e.ts starts
+  # the pinned Playwright image, both from `run:` steps, with per-run names, a random free loopback port, and a cleanup step
+  # that runs even when the job fails or is cancelled. The image is Microsoft's Playwright image at the tag of the
+  # @playwright/test version in package.json and at a digest; scripts/e2e-pin.test.ts keeps the three equal, so a bump of the
+  # package fails until this line is bumped with it. The browsers of the image are the only place visual baselines come from
+  # (yarn e2e:update runs the same image), and its Node is the repository's own. The container shares the host network, which
+  # is how it reaches the database on the host's loopback and how the application under test listens on a random port above
+  # 32768; it runs as the runner user, so nothing it writes in the workspace is out of the runner's reach. The application
+  # gets random throw-away secrets from playwright.config.ts: no repository secret exists and none is used. The application
+  # connects as the container's superuser, like the `postgres` job's tests do. The report and the traces are uploaded when a
+  # step fails. The second Playwright step regenerates the baselines twice and fails when the two results differ, which is
+  # the proof that a baseline is byte-stable, and then fails when git status of the baseline directory is not clean, which
+  # is the proof that the files are the committed ones, written by this image (nothing is committed from the job).
+  e2e:
+    name: e2e
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    timeout-minutes: 20
+    env:
+      E2E_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+    steps:
+      # Fails fast, before anything is downloaded, when the runner lacks what the job needs. Both containers need a Docker
+      # daemon the runner user can reach.
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::the Docker daemon is not reachable by $(id -un): install Docker or add the runner user to the docker group (docs/ci-runners.md)"
+            exit 1
+          fi
+          echo "docker server $(docker version --format '{{.Server.Version}}')"
+      # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
+      # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
+      # temp directory, which the runner cleans, not in the shared home directory or /tmp.
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Enable Corepack
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" corepack@0.36.0
+          "$prefix/bin/corepack" enable --install-directory "$prefix/bin"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Restore the Yarn cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      # The browsers come from the image, so no install script runs here (and none would download one).
+      - name: Install dependencies
+        run: yarn install --immutable --mode=skip-build
+      - name: Build (the server the tests start)
+        run: yarn build
+      - name: Start PostgreSQL 18 (random free loopback port)
+        run: yarn ci:postgres start
+      # The owner URL is the one the start step exported: the container's own superuser, in a database that exists for minutes.
+      - name: Migrate the database
+        run: yarn db:migrate
+        env:
+          MIGRATION_DATABASE_URL: ${{ env.DATABASE_URL }}
+      - name: Playwright tests in the pinned container
+        run: yarn ci:e2e run yarn e2e
+      # Two updates in a row must agree with each other, and the files they leave must be the committed ones: git status of
+      # the baseline directory stays clean, so a baseline that was not written by this image cannot pass.
+      - name: Visual baselines are byte-stable (two updates in a row give the same files)
+        run: |
+          set -eu
+          shots=e2e/__screenshots__
+          yarn ci:e2e run yarn e2e --update-snapshots=all
+          before=$(find "$shots" -type f -exec sha256sum {} + | sort -k2)
+          yarn ci:e2e run yarn e2e --update-snapshots=all
+          after=$(find "$shots" -type f -exec sha256sum {} + | sort -k2)
+          if [ -z "$before" ]; then
+            echo "::error title=Visual baselines::no baseline file found under $shots"
+            exit 1
+          fi
+          if [ "$before" != "$after" ]; then
+            echo "::error title=Visual baselines::two update runs in a row wrote different files: the baselines are not byte-stable"
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain --untracked-files=all -- "$shots")" ]; then
+            git status --short --untracked-files=all -- "$shots"
+            echo "::error title=Visual baselines::the update runs left files under $shots that differ from the committed ones: commit the baselines written by yarn e2e:update in the pinned image"
+            exit 1
+          fi
+          echo "byte-stable: $(printf '%s\n' "$after" | wc -l) baseline file(s) identical after the second update and equal to the committed files"
+      - name: Upload the Playwright report and traces
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+      # Both names come from the start steps, never from the event; a job that never got that far skips the step.
+      - name: Remove the Playwright container
+        if: ${{ always() && env.CLA_E2E_CONTAINER != '' }}
+        run: yarn ci:e2e stop
+      - name: Remove the PostgreSQL container
+        if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
+        run: yarn ci:postgres stop
+
+  # The reverse proxy's configuration (E19-S05). Not a required check: it joins the `container` job of E19-S08 when that job exists
+  # and is stable. `yarn ci:caddy validate` runs `caddy validate` on docker/Caddyfile in a throw-away container of the pinned Caddy
+  # image (the one docker-compose.yml runs, a test keeps them equal), once for https://localhost and once for
+  # https://cla.example.com: no network, no published port, no certificate requested, the runner user's own uid, a per-run
+  # container name and the label cla-gate.ci=caddy. `docker run --rm` removes the container when it stops; the last step removes
+  # it when the job is cancelled in between. The image is pulled from Docker Hub by the first run; nothing is pushed.
+  caddy:
+    name: caddy
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    timeout-minutes: 10
+    steps:
+      # Fails fast, before anything is downloaded, when the runner lacks what the job needs. The container needs a Docker
+      # daemon the runner user can reach.
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::the Docker daemon is not reachable by $(id -un): install Docker or add the runner user to the docker group (docs/ci-runners.md)"
+            exit 1
+          fi
+          echo "docker server $(docker version --format '{{.Server.Version}}')"
+      # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
+      # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
+      # temp directory, which the runner cleans, not in the shared home directory or /tmp.
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Enable Corepack
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" corepack@0.36.0
+          "$prefix/bin/corepack" enable --install-directory "$prefix/bin"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Restore the Yarn cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      # The helper needs Node only; skipping the build scripts also skips the root postinstall, which CI never wants.
+      - name: Install dependencies
+        run: yarn install --immutable --mode=skip-build
+      - name: Validate docker/Caddyfile with the pinned Caddy image
+        run: yarn ci:caddy validate
+      # The name comes from the validate step, never from the event; a job that never got that far skips the step.
+      - name: Remove the Caddy container
+        if: ${{ always() && env.CLA_CADDY_CONTAINER != '' }}
+        run: yarn ci:caddy stop
+
+  # The container smoke test (E19-S08). Not a required check: it becomes one only once it has been stable (CONTRIBUTING.md,
+  # Repository protection). It builds the image from the checkout and starts the operator stack of docker-compose.yml on the
+  # runner's Docker daemon, with the real scripts/init-secrets.sh, and reads it from outside: setup-mode boot, hardening and
+  # role separation on the stack of the global setup, then the scenarios of E19-S12, each on a stack of its own under its own
+  # compose project name and volumes (configured mode, failure injection, backup and restore, the `tls` profile) (`yarn smoke`,
+  # tests/smoke/). Before that it checks the compose file for the default and the `tls` profile. The `tls` scenario publishes
+  # Caddy on random loopback ports above 32768 and never on 80 or 443.
+  # Docker is shared with other repositories (docs/ci-runners.md, Containers and cleanup), so the run has a name of its own,
+  # CLA_SMOKE_RUN, built from the run id and attempt and set before docker runs; every container, network, volume and image of
+  # the test carries the labels cla-gate.ci=container and cla-gate.run=<that name>. The test removes its stack in its own
+  # teardown (`docker compose down -v`); the last step does it again for whatever a cancelled or killed run left, selecting by
+  # that name and those labels only. The app is published on a random loopback port above 32768, PostgreSQL on none, and
+  # nothing binds 80 or 443. Nothing is pushed anywhere: the image is built here and removed again. The compose logs of the
+  # stacks are written to reports/smoke by the test and uploaded when a step fails.
+  container:
+    name: container
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    timeout-minutes: 15
+    steps:
+      # Fails fast, before anything is downloaded, when the runner lacks what the job needs: a Docker daemon the runner user
+      # can reach, and Compose v2 (`docker compose`).
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::the Docker daemon is not reachable by $(id -un): install Docker or add the runner user to the docker group (docs/ci-runners.md)"
+            exit 1
+          fi
+          if ! docker compose version >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::Docker Compose v2 (docker compose) is not available to $(id -un): install the compose plugin (docs/ci-runners.md)"
+            exit 1
+          fi
+          echo "docker server $(docker version --format '{{.Server.Version}}'), $(docker compose version)"
+      # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
+      # token, Biome's cache) and the temp directory (Node's compile cache, the stacks' temporary directories) all live in the
+      # runner's temp directory, which the runner cleans, not in the shared home directory or /tmp.
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/dev
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Enable Corepack
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" corepack@0.36.0
+          "$prefix/bin/corepack" enable --install-directory "$prefix/bin"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Restore the Yarn cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      # The smoke test is a Vitest project; skipping the build scripts also skips the root postinstall, which CI never wants.
+      - name: Install dependencies
+        run: yarn install --immutable --mode=skip-build
+      # The compose file as the operator's docker compose reads it. It needs no secret file to be parsed.
+      - name: Validate the compose file (default profile)
+        run: docker compose config --quiet
+      - name: Validate the compose file (tls profile)
+        run: docker compose --profile tls config --quiet
+      # The name goes to the next steps before docker runs, so that the last step can remove a cancelled run's stacks. The ids
+      # are numbers set by the runner, never a field of the event.
+      - name: Name the smoke stacks of this run
+        run: echo "CLA_SMOKE_RUN=cla-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+      - name: Run the container smoke test
+        run: yarn smoke
+      - name: Upload the compose logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-compose-logs
+          path: reports/smoke/
+          retention-days: 7
+          if-no-files-found: ignore
+      # The name comes from the step above, never from the event; a job that never got that far skips the step.
+      - name: Remove the smoke stacks of this run
+        if: ${{ always() && env.CLA_SMOKE_RUN != '' }}
+        run: yarn ci:smoke stop

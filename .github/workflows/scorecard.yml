@@ -23,9 +23,6 @@ on:
   push:
     branches: [main]
   branch_protection_rule:
-  # Weekly: the checks and the advisories behind them change without a commit here.
-  schedule:
-    - cron: "23 5 * * 1"
 
 permissions:
   contents: read

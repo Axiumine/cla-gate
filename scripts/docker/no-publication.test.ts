@@ -26,6 +26,9 @@ test('the scan covers the workflows, the scripts, the Dockerfile and the compose
   expect(scanned).toEqual(
     expect.arrayContaining([
       '.github/workflows/ci.yml',
+      '.github/workflows/integration.yml',
+      '.github/workflows/candidate.yml',
+      '.github/workflows/mutation.yml',
       'scripts/ci/postgres.ts',
       'scripts/docker/test-support.ts',
       'docker-compose.yml',

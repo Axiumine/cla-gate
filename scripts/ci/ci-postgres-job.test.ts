@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { tempDir } from '../code-caps/test-support.ts';
 import { expression, findOnPath, readText, writeExecutable } from './lib/test-support.ts';
 
-// E20-S03: the `postgres` job makes the real-Postgres run trustworthy. It must fail, not skip, when a real-server test
+// E20-S03: the `postgres-shard` job of .github/workflows/integration.yml makes the real-Postgres run trustworthy. It must fail, not skip, when a real-server test
 // finds no server (REQUIRE_REAL_POSTGRES=1), must enable the role tests against its own disposable container
 // (CLA_ROLE_TESTS=1), and must write the server version to the job summary. No other job may set those variables.
 
@@ -29,10 +29,10 @@ const workflowSchema = z.object({
     }),
   ),
 });
-const ciText = readText(path.join(ROOT, '.github/workflows/ci.yml'));
+const ciText = readText(path.join(ROOT, '.github/workflows/integration.yml'));
 const parsed: unknown = parse(ciText);
 const jobs = new Map(Object.entries(workflowSchema.parse(parsed).jobs));
-const steps = jobs.get('postgres')?.steps ?? [];
+const steps = jobs.get('postgres-shard')?.steps ?? [];
 
 const STEP_NAMES = steps.map((step) => step.name);
 const SUITE = 'Tests against PostgreSQL 18 (this shard)';
@@ -65,18 +65,18 @@ test('the job is a matrix of four shards that fail independently, and no command
       'fail-fast': z.literal(false),
       matrix: z.object({ index: z.tuple([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) }),
     })
-    .parse(jobs.get('postgres')?.strategy);
+    .parse(jobs.get('postgres-shard')?.strategy);
   expect(strategy.matrix.index).toEqual([1, 2, 3, 4]);
   expect(steps.filter((step) => (step.run ?? '').includes('matrix'))).toEqual([]);
 });
 
-test('only the postgres job sets the two variables, in its suite step', () => {
+test('only the postgres-shard job sets the two variables, in its suite step', () => {
   for (const [id, job] of jobs) {
     const stepEnvs = job.steps.flatMap((step) => Object.keys(step.env ?? {}));
     const names = [...stepEnvs, ...Object.keys(job.env ?? {})].filter(
       (name) => name === 'REQUIRE_REAL_POSTGRES' || name === 'CLA_ROLE_TESTS',
     );
-    expect([id, names]).toEqual([id, id === 'postgres' ? ['REQUIRE_REAL_POSTGRES', 'CLA_ROLE_TESTS'] : []]);
+    expect([id, names]).toEqual([id, id === 'postgres-shard' ? ['REQUIRE_REAL_POSTGRES', 'CLA_ROLE_TESTS'] : []]);
   }
   const code = ciText.split('\n').filter((line) => !line.trimStart().startsWith('#'));
   expect(code.filter((line) => line.includes('REQUIRE_REAL_POSTGRES'))).toHaveLength(1);
@@ -92,7 +92,7 @@ test('no workflow sets DATABASE_URL itself and no workflow names a fixed databas
   const starters = [...jobs]
     .filter(([, job]) => job.steps.some((step) => step.run === 'yarn ci:postgres start'))
     .map(([id]) => id);
-  expect(starters).toEqual(['postgres', 'e2e']);
+  expect(starters).toEqual(['postgres-shard', 'e2e']);
   const code = ciText.split('\n').filter((line) => !line.trimStart().startsWith('#'));
   expect(code.filter((line) => /\b5432\b/.test(line))).toEqual([]);
 });

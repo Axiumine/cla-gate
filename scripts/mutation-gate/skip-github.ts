@@ -4,13 +4,13 @@
 import { itemsOf, type Listing, type Source, UndecidedError } from './skip-http.ts';
 
 // The two questions of the skip decision of the nightly mutation run (E20-S04), asked of the Actions REST API through the
-// read-only layer of skip-http.ts: which completed scheduled runs of ci.yml exist for a commit, and how a job ended in a run.
+// read-only layer of skip-http.ts: which completed scheduled runs of mutation.yml exist for a commit, and how a job ended in a run.
 
-const WORKFLOW_FILE = 'ci.yml';
+const WORKFLOW_FILE = 'mutation.yml';
 /** Runs without the job that are read before the search gives up (a run that has the job ends the search). */
 export const MAX_RUNS = 10;
 
-/** The ids of the completed runs of ci.yml that the nightly schedule started for exactly this commit, newest first. */
+/** The ids of the completed runs of mutation.yml that the nightly schedule started for exactly this commit, newest first. */
 async function* scheduledRunsOf(source: Source, sha: string): AsyncGenerator<number> {
   const listing: Listing = {
     path: `/repos/${source.repository}/actions/workflows/${WORKFLOW_FILE}/runs`,

@@ -4,20 +4,15 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import process from 'node:process';
 import { expect, test } from 'vitest';
-import { parse } from 'yaml';
-import { z } from 'zod';
 import { tempDir } from '../code-caps/test-support.ts';
+import { ciJobs } from '../semgrep-rules/test-support.ts';
 import { exists, findOnPath, readText, writeExecutable } from './lib/test-support.ts';
 
-// Runs the "Keep tool state" and "Enable Corepack" steps of .github/workflows/ci.yml for real, in bash, against a stub
-// npm: the shared runner user's home directory, /tmp and the tool-cache Node must stay untouched.
+// Runs the "Keep tool state" and "Enable Corepack" steps of the CI workflows (.github/workflows/ci.yml, integration.yml,
+// candidate.yml and mutation.yml) for real, in bash, against a stub npm: the shared runner user's home directory, /tmp
+// and the tool-cache Node must stay untouched.
 
-const ROOT = path.resolve(import.meta.dirname, '../..');
-const workflowSchema = z.object({
-  jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ name: z.string(), run: z.string().optional() })) })),
-});
-const parsed: unknown = parse(readText(path.join(ROOT, '.github/workflows/ci.yml')));
-const jobs = new Map(Object.entries(workflowSchema.parse(parsed).jobs));
+const jobs = new Map(ciJobs());
 
 function script(job: string, step: string): string {
   const run = jobs.get(job)?.steps.find((candidate) => candidate.name === step)?.run;
@@ -52,12 +47,13 @@ const JOBS = [
   ['static'],
   ['coverage-shard'],
   ['coverage'],
-  ['postgres'],
+  ['postgres-shard'],
   ['semgrep'],
   ['trivy'],
   ['e2e'],
   ['caddy'],
   ['container'],
+  ['mutation'],
   ['leaks'],
 ];
 
