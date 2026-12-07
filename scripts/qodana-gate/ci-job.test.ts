@@ -12,6 +12,7 @@ import {
   ciJobs,
   ciTextOnSharedRunners,
   repoText,
+  withoutLanSecret,
   withoutQodanaJob,
 } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
@@ -161,9 +162,9 @@ test('Qodana gets no coverage report: no stage uploads one and nothing is downlo
   expect(CI_WORKFLOWS.filter((file) => /coverage-lcov|code-coverage|lcov\.info/.test(repoText(file)))).toEqual([]);
 });
 
-test('QODANA_TOKEN is read in two places only, the gate and the scan, and no other secret is used anywhere', () => {
+test('QODANA_TOKEN is read in two places only, the gate and the scan, and besides the LAN database URL no other secret is used', () => {
   const uses = CI_WORKFLOWS.flatMap((file) =>
-    [...repoText(file).matchAll(/\$\{\{ secrets\.(\w+)/g)].map((match) => match[1]),
+    [...withoutLanSecret(repoText(file)).matchAll(/\$\{\{ secrets\.(\w+)/g)].map((match) => match[1]),
   );
   expect(uses).toEqual(['QODANA_TOKEN', 'QODANA_TOKEN']);
   expect(step(GATE).env).toEqual({ HAS_TOKEN: expression("secrets.QODANA_TOKEN != ''") });
@@ -176,7 +177,7 @@ test('QODANA_TOKEN is read in two places only, the gate and the scan, and no oth
   ]);
 });
 
-test('the jobs on the shared runners never see a secret: the CI workflows without the qodana job have none', () => {
+test('the jobs on the shared runners see no secret but the LAN database URL: the CI workflows without it and the qodana job have none', () => {
   const shared = ciTextOnSharedRunners();
   expect(shared).not.toMatch(/\$\{\{\s*secrets\./);
   expect(shared).not.toContain('\n  qodana:\n');
@@ -184,7 +185,8 @@ test('the jobs on the shared runners never see a secret: the CI workflows withou
     'static',
     'coverage-shard',
     'coverage',
-    'postgres-shard',
+    'postgres',
+    'postgres-parity',
     'semgrep',
     'trivy',
     'mutation',

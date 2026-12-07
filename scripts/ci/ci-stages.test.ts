@@ -9,7 +9,7 @@ import { requiredChecksProblems, requiredJobNames } from '../ci-contract/require
 import { compareNames } from '../code-caps/types.ts';
 import { ciJob, ROOT, repoText } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
-import { expression, findOnPath } from './lib/test-support.ts';
+import { findOnPath } from './lib/test-support.ts';
 
 // Where each check runs (CONTRIBUTING.md, "Branches"; docs/decisions.md). Each stage is a workflow file with its own `on:`,
 // not a condition on a job, so a check runs because a commit moved to the branch that owns it, and only there. The commit
@@ -75,8 +75,8 @@ test('of the CI workflows only CodeQL runs on a push to main: nothing a branch h
 
 test.each([
   ['ci.yml', ['static', 'coverage-shard', 'coverage']],
-  ['integration.yml', ['postgres-shard', 'postgres', 'e2e', 'caddy', 'container']],
-  ['candidate.yml', ['semgrep', 'trivy', 'leaks', 'qodana']],
+  ['integration.yml', ['postgres', 'e2e', 'caddy', 'container']],
+  ['candidate.yml', ['semgrep', 'trivy', 'leaks', 'postgres-parity', 'qodana']],
   ['mutation.yml', ['mutation']],
 ])('the jobs of %s are the ones of its stage', (name, jobs) => {
   expect(Object.keys(workflow(name).jobs)).toEqual(jobs);
@@ -100,58 +100,12 @@ test('CLAUDE.md lists exactly those required checks, and no name is required twi
   expect(requiredJobNames(repoText('CLAUDE.md'))).toEqual(all);
 });
 
+test('postgres-parity is required of no branch until it has proved stable', () => {
+  expect(requiredJobNames(repoText('CLAUDE.md'))).not.toContain('postgres-parity');
+});
+
 test('mutation is required of no branch until a full run takes 8 hours or less (the maintainer, 2026-12-07)', () => {
   expect(requiredJobNames(repoText('CLAUDE.md'))).not.toContain('mutation');
-});
-
-// --------------------------------------------------------------------------- the stable name of the postgres shards
-
-const closing = ciJob('postgres');
-const CLOSING_STEP = 'Require every shard to have passed';
-
-test('postgres closes the shard matrix: it runs always(), on GitHub-hosted ubuntu-24.04, and reads their result', () => {
-  expect(closing.name).toBe('postgres');
-  expect(closing.needs).toBe('postgres-shard');
-  expect(closing.if).toBe(expression('always()'));
-  expect(closing['runs-on']).toBe('ubuntu-24.04');
-  expect(closing['timeout-minutes']).toBe(5);
-  expect(closing.permissions).toBeUndefined();
-  expect(closing.steps.map((each) => each.name)).toEqual([CLOSING_STEP]);
-  expect(closing.steps[0]?.if).toBeUndefined();
-  expect(closing.steps[0]?.['continue-on-error']).toBeUndefined();
-  expect(closing.steps[0]?.env).toEqual({ SHARDS_RESULT: expression('needs.postgres-shard.result') });
-  expect(closing.steps[0]?.run).not.toContain('${{');
-});
-
-/** Runs the closing step in bash the way the runner does, with exactly the variables given. */
-function closingStep(variables: Readonly<Record<string, string>>) {
-  const script = closing.steps[0]?.run ?? '';
-  const result = spawnSync(findOnPath('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
-    env: { PATH: path.dirname(findOnPath('bash')), ...variables },
-    encoding: 'utf8',
-  });
-  return { status: result.status, out: result.stdout };
-}
-
-test('every postgres shard passed: the check is green and says so', () => {
-  expect(closingStep({ SHARDS_RESULT: 'success' })).toEqual({ status: 0, out: 'every PostgreSQL shard passed\n' });
-});
-
-test.each(['failure', 'cancelled', 'skipped', '', 'Success', 'success '])(
-  'postgres shards that ended as %j make the check red and name the result',
-  (result) => {
-    const run = closingStep({ SHARDS_RESULT: result });
-    expect(run.status).toBe(1);
-    expect(run.out).toBe(
-      `::error title=PostgreSQL::the postgres shards ended as '${result}', not 'success', so the check fails\n`,
-    );
-  },
-);
-
-test('an unset result is red, not an "unbound variable" of set -u', () => {
-  const run = closingStep({});
-  expect(run.status).toBe(1);
-  expect(run.out).toContain('::error title=PostgreSQL::');
 });
 
 // --------------------------------------------------------------------------- a stage runs on its own branch only
@@ -163,16 +117,17 @@ const STAGE_BRANCHES = [
   ['integration.yml', 'refs/heads/dev'],
   ['candidate.yml', 'refs/heads/testing'],
 ] as const;
+const JOB_COUNTS = new Map([
+  ['integration.yml', 4],
+  ['candidate.yml', 5],
+]);
 
-/** The jobs of a stage that check out the commit: all but the closing job of the shards, which fails when they do. */
-const guarded = (name: string) =>
-  Object.keys(workflow(name).jobs)
-    .filter((id) => id !== 'postgres')
-    .map((id) => ({ id, job: ciJob(id) }));
+/** The jobs of a stage: each one checks out the commit. */
+const guarded = (name: string) => Object.keys(workflow(name).jobs).map((id) => ({ id, job: ciJob(id) }));
 
 test.each(STAGE_BRANCHES)('every job of %s fails right after the checkout unless the ref is %s', (name, ref) => {
   const scripts = new Set<string>();
-  expect(guarded(name)).toHaveLength(4);
+  expect(guarded(name)).toHaveLength(JOB_COUNTS.get(name) ?? 0);
   for (const { id, job } of guarded(name)) {
     const names = job.steps.map((each) => each.name);
     const at = names.indexOf(GUARD);

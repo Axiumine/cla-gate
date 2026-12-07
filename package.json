@@ -47,6 +47,7 @@
     "leaks:control": "node tests/leaks/control/run.ts",
     "ci:port": "node scripts/ci/free-port.ts",
     "ci:postgres": "node scripts/ci/postgres.ts",
+    "ci:postgres-tests": "node scripts/ci/postgres-tests.ts",
     "ci:e2e": "node scripts/ci/e2e.ts",
     "ci:caddy": "node scripts/ci/caddy.ts",
     "ci:smoke": "node scripts/ci/smoke.ts",

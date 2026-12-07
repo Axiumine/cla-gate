@@ -7,17 +7,19 @@ import path from 'node:path';
 import process from 'node:process';
 import { type Kysely, sql } from 'kysely';
 import { afterAll, afterEach, expect, inject, test } from 'vitest';
+import { openAdmin, pause } from '../../../../scripts/ci/lib/pg-database.ts';
 import { type InstallationRowId, installationRowIdSchema } from './installation-row-id.ts';
 import { loadMigrationFiles } from './migration-files.ts';
 import { migrate } from './migrator.ts';
 import { createPgDatabase } from './pg.ts';
+import { ENSURE_RUNTIME_ROLE, workerDatabaseUrl } from './run-database/test-support.ts';
 import type { Database } from './schema.ts';
 import { freshPgliteDatabase } from './snapshot/test-support.ts';
 import { MIGRATIONS_DIRECTORY } from './snapshot-setup/test-support.ts';
 
 // The ONE way tests get a database. With DATABASE_URL set (see global-setup.ts) every test runs on a real Postgres, and
 // otherwise on in-memory PGlite, so the same suite proves both. A test file shares one connection and gets a clean
-// `public` schema per test. A test that wants an instance of its own takes `freshPgliteDatabase()` or
+// `public` schema per test; with CLA_PG_PER_WORKER=1 each Vitest worker has a database of its own (run-database/). A test that wants an instance of its own takes `freshPgliteDatabase()` or
 // `migratedPgliteDatabase()` (re-exported below): PGlite whatever DATABASE_URL says.
 
 /** True when the suite runs against a real Postgres server (the CI `postgres` job) and not against PGlite. */
@@ -52,7 +54,7 @@ afterAll(async () => {
 
 /** The shared connection of this test file, with an empty `public` schema. */
 export async function emptyTestDatabase(): Promise<TestDatabase> {
-  shared ??= openTestDatabase(inject('testDatabaseUrl'));
+  shared ??= workerDatabaseUrl(inject('testDatabaseUrl'), process.env, openAdmin, pause).then(openTestDatabase);
   const database = await shared;
   await resetDatabase(database.db);
   return database;
@@ -67,14 +69,7 @@ export async function migratedTestDatabase(): Promise<TestDatabase> {
 
 /** Creates the runtime role `cla_app` (a cluster-wide object) unless it exists. Call before migrating to get its grants. */
 export async function ensureRuntimeRole(db: Kysely<Database>): Promise<void> {
-  await sql`
-    do $$
-    begin
-      if not exists (select 1 from pg_roles where rolname = 'cla_app') then
-        create role cla_app login;
-      end if;
-    end
-    $$`.execute(db);
+  await sql.raw(ENSURE_RUNTIME_ROLE).execute(db);
 }
 
 /** {@link migratedTestDatabase} with the runtime role present first, so the migration grants `cla_app` its privileges. */

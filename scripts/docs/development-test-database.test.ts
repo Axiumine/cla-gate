@@ -4,12 +4,14 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
+import { isPerWorker, PER_WORKER, runDatabaseName } from '../../src/server/adapters/db/run-database/test-support.ts';
 import {
   ALLOW_APP_DATABASE,
   appDatabaseRefusal,
 } from '../../src/server/adapters/db/test-database-guard/test-support.ts';
+import { CI_DATABASES, STALE_AFTER_SECONDS } from '../ci/lib/ci-database.ts';
 import { exists, findOnPath, readText } from '../ci/lib/test-support.ts';
-import { codeBlocks, headingsOf, linksOf, placeholder, proseOf, ROOT, sectionsOf } from './test-support.ts';
+import { codeBlocks, headingsOf, linksOf, proseOf, ROOT, sectionsOf } from './test-support.ts';
 
 // docs/development/test-database.md against the code (E19-S10): the guard, the variables, the test role, the skip reasons and
 // the commands it tells a developer to run are the ones the repository has. The links and tables of the page are checked with
@@ -42,7 +44,14 @@ test('the sections are the ones the story asks for, in order', () => {
 test('the throw-away database and the guard it describes are the ones the global setup makes and enforces', () => {
   const setup = source('src/server/adapters/db/global-setup.ts');
   expect(prose).toContain('`cla_test_<random>` (twelve hex characters)');
-  expect(setup).toContain(`\`cla_test_${placeholder("randomBytes(6).toString('hex')")}\``);
+  expect(setup).toContain("runDatabaseName(env, Date.now(), randomBytes(6).toString('hex'))");
+  expect(runDatabaseName({}, 0, '0123456789ab')).toBe('cla_test_0123456789ab');
+  expect(isPerWorker({ [PER_WORKER]: '1' })).toBe(true);
+  for (const name of [`\`${PER_WORKER}=1\``, `\`${CI_DATABASES}=1\``, '`cla_ci_<unix time>_<random>`']) {
+    expect(prose).toContain(name);
+  }
+  expect(prose).toContain(`two hours after it was made`);
+  expect(STALE_AFTER_SECONDS).toBe(2 * 60 * 60);
   expect(prose).toContain(`\`${ALLOW_APP_DATABASE}=1\``);
   expect(prose).toContain('only the value `1` counts');
   const quoted = /begins `([^`]+)`/.exec(prose)?.[1] ?? '';

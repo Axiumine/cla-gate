@@ -1,19 +1,20 @@
 # Running the tests against a PostgreSQL server
 
-`yarn test` needs no database: it runs on in-memory PGlite, which speaks PostgreSQL 18. Set `DATABASE_URL` and the same suite runs on a real server instead. The CI `postgres` job does that in a disposable container, and the tests that PGlite cannot run (lock waits, races between connections, roles) run nowhere else. This page is for the developer who points the suite at the PostgreSQL on the LAN, `postgres.gio.lan`. **Never use Docker for development** ([why and what instead](../development.md#never-docker)). The rest of the local setup is in [`development.md`](../development.md).
+`yarn test` needs no database: it runs on in-memory PGlite, which speaks PostgreSQL 18. Set `DATABASE_URL` and the same suite runs on a real server instead. CI does that on the LAN server and in a disposable container ([the CI way](#the-ci-way)), and the tests that PGlite cannot run (lock waits, races between connections, pg-boss, roles) run nowhere else. This page is for the developer who points the suite at the PostgreSQL on the LAN, `postgres.gio.lan`. **Never use Docker for development** ([why and what instead](../development.md#never-docker)). The rest of the local setup is in [`development.md`](../development.md).
 
 ## What a run does to the server
 
-- The global setup (`src/server/adapters/db/global-setup.ts`) connects to the database that `DATABASE_URL` names, creates a database called `cla_test_<random>` (twelve hex characters), hands its address to the tests and drops it when the run ends. Every test works inside that throw-away database. The database the URL names is only read, to apply the guard below; nothing is ever written into it.
+- The global setup (`src/server/adapters/db/global-setup.ts`) connects to the database that `DATABASE_URL` names, creates a database called `cla_test_<random>` (twelve hex characters), hands its address to the tests and drops it when the run ends. It is a copy of `template0`, so nothing an administrator added to `template1` is in it. Every test works inside that throw-away database. The database the URL names is only read, to apply the guard below; nothing is ever written into it.
 - The guard: the setup refuses to start when the database the URL names already contains a table `schema_migrations`, the table the migrator creates, because such a database is an application database. The run stops with a message that begins `DATABASE_URL names the database "<name>", which already contains schema_migrations`, and nothing is created. `CLA_TEST_ALLOW_APP_DATABASE=1` lifts the refusal for a database that really is a throw-away one; only the value `1` counts.
-- A run that ends drops its database, also when tests failed. A process that is killed outright leaves it behind. List the leftovers and drop them by hand:
+- A run that ends drops its database, also when tests failed. A process that is killed outright leaves it behind. The tests of the setup make databases of their own named after the run (`cla_test_<random>_s<random>`), so one query finds every leftover. List them and drop them by hand:
 
   ```sql
   select datname from pg_database where datname like 'cla\_test\_%';
   drop database cla_test_0123456789ab with (force);
   ```
 
-- On a real server the test files run one at a time, so a full run takes longer than on PGlite.
+- On a real server the test files run one at a time, because they share the database of the run and every test empties its `public` schema, so a full run takes longer than on PGlite. `CLA_PG_PER_WORKER=1` (only that value) runs them in parallel: each Vitest worker gets a database `<run>_w<number>` of its own, made on first use, the runtime role is made once before the workers start, and the teardown drops them all. A test that connects to the database of the run by its URL (lock waits, races, pg-boss, the tests of the setup) cannot run that way and says so; `scripts/ci/lib/real-postgres-files.ts` is the list of those files, found by what they use.
+- `CLA_TEST_CI_DATABASES=1` is CI's, for the shared server: the database is `cla_ci_<unix time>_<random>`, it does not wait for the server's standbys on a commit (`synchronous_commit` off, for that database only), and a later job drops what an earlier one left behind. Do not set it: the sweep removes such a database two hours after it was made.
 
 ## Use a server that holds nothing you need
 
@@ -52,12 +53,20 @@ The passwords are hexadecimal, so the URL needs no percent-encoding; a password 
 
 ## Real-Postgres-only suites
 
-A test that PGlite cannot run is marked `realPostgresOnly`. It is skipped with the reason `needs real Postgres` when `DATABASE_URL` is not set, and runs as soon as it is. A test that creates or alters roles (`realPostgresRolesOnly`, among them the tests of `scripts/provision-database.sh`) also needs `CLA_ROLE_TESTS=1` and is skipped with the reason `needs CLA_ROLE_TESTS=1` without it.
+A test that PGlite cannot run is marked `realPostgresOnly`. It is skipped with the reason `needs real Postgres` when `DATABASE_URL` is not set, and runs as soon as it is; the pg-boss tests are among them, since all they need is to switch into `cla_app`. A test that creates or alters roles (`realPostgresRolesOnly`: the two files of tests of `scripts/provision-database.sh` and the test of the gate itself) also needs `CLA_ROLE_TESTS=1` and is skipped with the reason `needs CLA_ROLE_TESTS=1` without it.
 
-Never set `CLA_ROLE_TESTS=1` against `postgres.gio.lan`: those tests need a superuser, rename and alter `cla_app` and create roles with attributes of their own, for the whole server (as the test role they fail with `permission denied to rename role`). CI runs them on a server that exists for the run (next section). `REQUIRE_REAL_POSTGRES=1` turns a skip into a failure when the run falls back to PGlite, which is how the CI job notices a missing database (it sets both flags). The tests of the provisioning script run `psql` in the container that `CLA_PG_CONTAINER` names when it is set, and otherwise the `psql` of the host, which must then be version 15 or later.
+Never set `CLA_ROLE_TESTS=1` against `postgres.gio.lan`: those tests need a superuser, rename and alter `cla_app` and create roles with attributes of their own, for the whole server (as the test role they fail with `permission denied to rename role`). CI runs them on a server that exists for the run (next section). `REQUIRE_REAL_POSTGRES=1` turns a skip into a failure when the run falls back to PGlite, which is how the CI jobs notice a missing database. The tests of the provisioning script run `psql` in the container that `CLA_PG_CONTAINER` names when it is set, and otherwise the `psql` of the host, which must then be version 15 or later.
 
-A guard test in `src/server/adapters/db/global-setup.test.ts` backs everything above. It creates a sentinel database with a table and a row, runs the setup and the teardown of the suite against that server, and checks that the sentinel is unchanged and that the set of databases afterwards equals the set before. It also checks that a database that holds `schema_migrations` is refused, with nothing created, and that only `CLA_TEST_ALLOW_APP_DATABASE=1` lifts the refusal.
+A guard test in `src/server/adapters/db/global-setup.test.ts` backs everything above. It creates a sentinel database with a table and a row, runs the setup and the teardown of the suite against that server, and checks that the sentinel is unchanged and that the set of databases the role owns equals the set before. It also checks that a database that holds `schema_migrations` is refused, with nothing created, and that only `CLA_TEST_ALLOW_APP_DATABASE=1` lifts the refusal.
 
 ## The CI way
 
-CI creates its throw-away `cla_test_<hex>` databases only in the container that `scripts/ci/postgres.ts` starts: the pinned image, a random free loopback port above 32768, a name that is unique per run, removed afterwards by a step that runs even when the job failed ([CI runners](../ci-runners.md)). The user of that `DATABASE_URL` is the superuser of a container that exists for minutes, so it needs no test role and may run the role tests. That helper is for CI only: never start it on a development machine.
+CI uses two kinds of server ([CI runners](../ci-runners.md#the-lan-postgresql-server)). The files that need a real server are picked by `scripts/ci/lib/real-postgres-files.ts` and run by `scripts/ci/postgres-tests.ts`, which sets the flags of each run.
+
+| Job, branch | Server | What runs |
+|---|---|---|
+| `postgres`, `dev` | the LAN server, as the role `cla_ci` | every real-server file without role tests, one at a time |
+| `postgres`, `dev` | a container of the job | the files with role tests, `CLA_ROLE_TESTS=1` |
+| `postgres-parity`, `testing` | the LAN server, as the role `cla_ci` | the rest of the `server` project, a database per worker |
+
+On the LAN server the role `cla_ci` can log in and create databases, is not a superuser, has no `CREATEROLE`, and may switch into `cla_app` (`inherit false, set true`). Before its tests a job runs `scripts/ci/postgres.ts` in its `lan` mode, which refuses a server that is not PostgreSQL 18 or a role that may change roles and drops the `cla_ci_` databases older than two hours that the role owns. It never touches a `cla_test_` database. The container is the one `scripts/ci/postgres.ts` starts: the pinned image, a random free loopback port above 32768, a name that is unique per run, removed afterwards by a step that runs even when the job failed. Its user is the superuser of a container that exists for minutes, so it needs no test role and may run the role tests; the runner refuses to run them anywhere else. That helper is for CI only: never start it on a development machine.

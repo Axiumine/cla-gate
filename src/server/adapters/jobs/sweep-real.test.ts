@@ -15,12 +15,7 @@ import { systemClock } from '../../services/ports/clock.ts';
 import { captureLogs, testConfig } from '../../test-support.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import {
-  migratedRuntimeDatabase,
-  realPostgresRolesOnly,
-  requireTestDatabaseUrl,
-  seedTenant,
-} from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl, seedTenant } from '../db/test-support.ts';
 import { createLogger } from '../http/logger.ts';
 import { createPgBoss, runtimeBossOptions } from './boss.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
@@ -154,7 +149,7 @@ test('the registry of these tests binds the sweep and nothing else, so every oth
   expect(recordingRegistry().registry.types()).toEqual(['sweep']);
 });
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'the migrate step makes the queue of the scheduler, and the runtime role schedules the sweep with the cron of the interval, changes it, and removes it with an interval of 0',
   async () => {
     const world: Scene = await scene();
@@ -176,7 +171,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly('a schedule that is due puts one sweep job on the queue, which a worker runs', async () => {
+realPostgresOnly('a schedule that is due puts one sweep job on the queue, which a worker runs', async () => {
   const world = await scene();
   const { registry, seen } = recordingRegistry();
   await world.start(registry, 5);
@@ -190,7 +185,7 @@ realPostgresRolesOnly('a schedule that is due puts one sweep job on the queue, w
   });
 });
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'there is one sweep at a time: a second one is not queued while one waits or runs, and is when it is over',
   async () => {
     const world = await scene();
@@ -233,7 +228,7 @@ function sweepingRegistry(db: Kysely<Database>, reporter: FakeReporter): Handler
 
 const states = async (owner: Kysely<Database>, queue: string) => (await jobsOf(owner, queue)).map((job) => job.state);
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a pull request that missed its delivery is evaluated once by a sweep, over the queue, and the next sweep queues nothing for it',
   async () => {
     const world = await scene();
@@ -261,7 +256,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a sweep starts a sweep-installation job for the installation again once the previous one has run',
   async () => {
     const world = await scene();

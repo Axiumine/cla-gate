@@ -47,27 +47,26 @@ function readYaml(file: string): unknown {
 // minutes it was given on a shared runner, and the biggest shard (15 338 tests) is 240 minutes at the slowest rate the shared
 // runners showed in the nightly run of 2026-11-23, before the mutants; see the comment on the job in mutation.yml,
 // stryker.config.mjs and docs/quality-gates.md (Testing, Stryker), which have the arithmetic and the measurements.
-// `postgres-shard` and `coverage-shard` are matrices of four legs that each run a quarter of the suite
-// (`vitest run --shard=i/4`): the whole suite (26 000 tests) did not fit the 60 minutes of `postgres` or the 45 of `coverage`
-// on the slowest shared runner (2026-11-06), which is about four times slower than the fastest, and a job cannot be given more
-// than 60. A `postgres-shard` leg keeps the 60 minutes the guard allows and is meant to take about 35; a `coverage-shard` leg
-// is meant to take 15 to 20 and has 40. `coverage`, the required check, only merges the four reports (a checkout, an install
-// and about a minute) and has 15.
+// `coverage-shard` is a matrix of four legs that each run a quarter of the suite (`vitest run --shard=i/4`): the whole suite
+// (26 000 tests) did not fit the 45 minutes of `coverage` on the slowest shared runner (2026-11-06), which is about four times
+// slower than the fastest, and a job cannot be given more than 60. A leg is meant to take 15 to 20 and has 40. `coverage`, the
+// required check, only merges the four reports (a checkout, an install and about a minute) and has 15.
+// `postgres` runs the real-Postgres files only (about 5 minutes, unmeasured on the runner) and has 30; `postgres-parity` runs
+// the rest of the server project on the LAN server (estimated at 12 to 17 minutes) and has 60.
 // `leaks` runs memlab on four screen scenarios (E18-S12), 5 to 10 minutes each on a loaded development machine on 2026-11-06,
 // next to the canary and the positive control, so it gets the 60 minutes the guard allows.
 const LONG_JOBS = new Map([
   ['mutation', 300],
-  ['postgres-shard', 60],
+  ['postgres', 30],
+  ['postgres-parity', 60],
   ['coverage-shard', 40],
   ['coverage', 15],
   ['leaks', 60],
   ['qodana', 30],
 ]);
-// The jobs on GitHub-hosted machines: `qodana` holds the one secret (E20-S08, scripts/qodana-gate), and the closing job of
-// the `postgres` matrix only reads a result, so it waits for no runner of ours.
-const GITHUB_HOSTED_JOBS = ['postgres', 'qodana'];
-/** The closing job: no checkout, no preflight, one step that reads the result of the matrix before it. */
-const CLOSING_JOBS = ['postgres'];
+// The one job on a GitHub-hosted machine: `qodana` holds a secret that stays off the shared runners (E20-S08,
+// scripts/qodana-gate).
+const GITHUB_HOSTED_JOBS = ['qodana'];
 
 const stages = CI_WORKFLOWS.map((file) => ({
   file,
@@ -92,7 +91,6 @@ test('the job ids are unique across the CI workflows, and every job has its exac
     ['static', 'static'],
     ['coverage-shard', `coverage shard (${expression('matrix.index')}/4)`],
     ['coverage', 'coverage'],
-    ['postgres-shard', `postgres shard (${expression('matrix.index')}/4)`],
     ['postgres', 'postgres'],
     ['e2e', 'e2e'],
     ['caddy', 'caddy'],
@@ -100,15 +98,16 @@ test('the job ids are unique across the CI workflows, and every job has its exac
     ['semgrep', 'semgrep'],
     ['trivy', 'trivy'],
     ['leaks', 'leaks'],
+    ['postgres-parity', 'postgres-parity'],
     ['qodana', 'qodana'],
     ['mutation', `mutation (${expression('matrix.shard')})`],
   ]);
 });
 
-test('every job but qodana and the closing job runs on the shared self-hosted runners, those two on ubuntu-24.04, and each has a timeout', () => {
+test('every job but qodana runs on the shared self-hosted runners, qodana on ubuntu-24.04, and each has a timeout', () => {
   const runners = new Set(sharedJobs().map(([, job]) => JSON.stringify(job['runs-on'])));
   expect([...runners]).toEqual([JSON.stringify(['self-hosted', 'Linux', 'X64', 'cla-ci'])]);
-  expect(GITHUB_HOSTED_JOBS.map((id) => jobNamed(id)['runs-on'])).toEqual([HOSTED, HOSTED]);
+  expect(GITHUB_HOSTED_JOBS.map((id) => jobNamed(id)['runs-on'])).toEqual([HOSTED]);
   for (const [id, job] of [...jobs.entries()]) {
     expect(job['timeout-minutes']).toBeGreaterThan(0);
     // The mutation shards (E20-S04), the leak scenarios (E20-S07, three browser runs and a download) and Qodana (E20-S08, a
@@ -141,35 +140,21 @@ test('every third-party action is pinned to a full commit SHA, and every checkou
     }
   }
   const checkouts = used.filter((step) => step.uses?.startsWith('actions/checkout@'));
-  // Every job but the closing one, which reads a result and no file.
-  expect(checkouts).toHaveLength(jobs.size - CLOSING_JOBS.length);
+  expect(checkouts).toHaveLength(jobs.size);
   for (const step of checkouts) {
     expect(step.with).toMatchObject({ 'persist-credentials': false, clean: true });
   }
 });
 
-test('the postgres shards have no service container and publish no port by themselves', () => {
+test('the postgres job has no service container and publishes no port by itself', () => {
   const code = stages
     .flatMap((stage) => stage.text.split('\n'))
     .filter((line) => !line.trimStart().startsWith('#'))
     .join('\n');
-  expect(jobNamed('postgres-shard').services).toBeUndefined();
+  expect(jobNamed('postgres').services).toBeUndefined();
   expect(code).not.toContain('services:');
   expect(code).not.toContain('ports:');
   expect(code).not.toContain('5432');
-});
-
-test('a postgres shard starts the helper, then runs its shard of the suite, then always removes the container', () => {
-  const runs = jobNamed('postgres-shard').steps.map((step) => step.run);
-  const start = runs.indexOf('yarn ci:postgres start');
-  const suite = runs.indexOf('yarn test --shard="$SHARD/4"');
-  const steps = jobNamed('postgres-shard').steps;
-  const stop = steps.findIndex((step) => step.run === 'yarn ci:postgres stop');
-  expect(start).toBeGreaterThan(0);
-  // Between the two sits the server version summary (E20-S03, ci-postgres-job.test.ts).
-  expect(suite).toBe(start + 2);
-  expect(stop).toBe(suite + 1);
-  expect(steps.at(stop)?.if).toBe(expression("always() && env.CLA_PG_CONTAINER != ''"));
 });
 
 test('every job on the shared runners starts with the preflight and keeps tool state in the runner temp directory', () => {
@@ -182,8 +167,8 @@ test('every job on the shared runners starts with the preflight and keeps tool s
   }
 });
 
-test('only the postgres-shard, e2e, caddy and container jobs need, and check for, a Docker daemon', () => {
-  const docker = ['postgres-shard', 'e2e', 'caddy', 'container'];
+test('only the postgres, e2e, caddy and container jobs need, and check for, a Docker daemon', () => {
+  const docker = ['postgres', 'e2e', 'caddy', 'container'];
   for (const [id, job] of [...jobs.entries()]) {
     expect(job.steps[0]?.run?.includes('docker info')).toBe(docker.includes(id));
   }

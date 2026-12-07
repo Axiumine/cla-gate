@@ -5,8 +5,8 @@
 # These checks judge the commit that may go to main: their results depend on data that changes without a commit (Semgrep's
 # rulesets, the Trivy and Qodana vulnerability data) or they take long (leaks). Nothing here repeats an earlier stage, and
 # nothing runs again when the same commit reaches main (CONTRIBUTING.md, "Branches"). `semgrep`, `trivy`, `qodana` and
-# `leaks` are the exact job names that `main` requires. The mutation gate is not part of the stage yet: mutation.yml, by hand
-# and on release tags.
+# `leaks` are the exact job names that `main` requires; `postgres-parity` is informative until it has proved stable. The
+# mutation gate is not part of the stage yet: mutation.yml, by hand and on release tags.
 #
 # A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
 # right after the checkout unless the ref is refs/heads/testing (the step `Require the stage branch`): a commit that never
@@ -17,14 +17,15 @@
 # so it runs on the literal ubuntu-24.04 (GitHub-hosted, a fresh virtual machine per run). docs/ci-runners.md is the policy,
 # and `yarn ci:runners` enforces it on this directory.
 #
-# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
-# clean checkout, no sudo, tool state kept in the runner's temp directory, a unique container name per run, cleanup in
+# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets but the CI database URL of the job
+# `postgres-parity` (environment ci-postgres, in the env of two steps only), persist-credentials: false, a clean checkout,
+# no sudo, tool state kept in the runner's temp directory, a unique container name per run, cleanup in
 # an `if: always()` step, and no git hooks (the root postinstall skips `lefthook install` when CI is set: a hook in a
 # persistent workspace would fail the next run's checkout once node_modules is gone).
 #
 # Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
-# No secret but QODANA_TOKEN in the job `qodana`, no pull_request_target, and no untrusted input is interpolated into a `run:`
-# block.
+# No secret but QODANA_TOKEN in the job `qodana` and CI_DATABASE_URL in `postgres-parity`, no pull_request_target, and no
+# untrusted input is interpolated into a `run:` block.
 name: Candidate
 
 on:
@@ -373,6 +374,96 @@ jobs:
           path: reports/leaks/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The ordinary server tests on a real PostgreSQL 18 server, so a difference between it and PGlite, or between the PGlite
+  # driver and node-postgres, shows up before main. Not a required check yet. It runs the `server` project without the files
+  # that `postgres` (integration.yml) already ran on this commit (`yarn ci:postgres-tests parity`), so no test runs on both
+  # stages, in one leg with a database per Vitest worker (CLA_PG_PER_WORKER=1) on the shared LAN server, as the role
+  # `cla_ci`. The URL is the secret CI_DATABASE_URL of the environment `ci-postgres` (branches dev and testing only), in the
+  # env of two steps only. `yarn ci:postgres lan` masks the password, checks the server and drops CI's leftovers.
+  postgres-parity:
+    name: postgres-parity
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    # Estimated at 12 to 17 minutes from a local measurement; unmeasured on the runner. 60 is the most rule R4 allows.
+    timeout-minutes: 60
+    environment: ci-postgres
+    steps:
+      # Fails fast, before anything is downloaded, when the runner lacks what the job needs.
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+      # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
+      # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
+      # temp directory, which the runner cleans, not in the shared home directory or /tmp.
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Require the stage branch
+        shell: bash
+        env:
+          STAGE_REF: refs/heads/testing
+        run: |
+          set -eu
+          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
+            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
+            exit 1
+          fi
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Enable Corepack
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" corepack@0.36.0
+          "$prefix/bin/corepack" enable --install-directory "$prefix/bin"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Restore the Yarn cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Prepare the LAN PostgreSQL server (mask, version, leftovers)
+        run: yarn ci:postgres lan
+        env:
+          CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+      - name: Server tests on the LAN server, one database per worker
+        run: yarn ci:postgres-tests parity
+        env:
+          DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 
   # E20-S08: Qodana (JetBrains, qodana-js), a required check of `main` that fails closed. It needs a paid licence and the secret
   # QODANA_TOKEN. It runs on a GitHub-hosted runner: the secret must not reach the shared self-hosted runners

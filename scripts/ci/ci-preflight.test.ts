@@ -52,7 +52,7 @@ function run(script: string, machine: Machine) {
   return { code: result.status, out: result.stdout };
 }
 
-test.each([['static'], ['coverage-shard'], ['coverage'], ['leaks']])(
+test.each([['static'], ['coverage-shard'], ['coverage'], ['leaks'], ['postgres-parity']])(
   'the %s preflight passes with git, curl, tar and room, and reports the runner',
   (job) => {
     const { code, out } = run(preflight(job), {});
@@ -83,7 +83,7 @@ test('exactly 4096 MiB is enough', () => {
   expect(run(preflight('static'), { freeMib: 4096 }).code).toBe(0);
 });
 
-test.each([['postgres-shard'], ['e2e'], ['caddy'], ['container']])(
+test.each([['postgres'], ['e2e'], ['caddy'], ['container']])(
   'the %s preflight needs a Docker daemon the runner user can reach',
   (job) => {
     const missing = run(preflight(job), {});
@@ -95,7 +95,7 @@ test.each([['postgres-shard'], ['e2e'], ['caddy'], ['container']])(
   },
 );
 
-test.each([['postgres-shard'], ['e2e'], ['caddy'], ['container']])(
+test.each([['postgres'], ['e2e'], ['caddy'], ['container']])(
   'the %s preflight passes with a working daemon and prints its version',
   (job) => {
     const { code, out } = run(preflight(job), { stubs: { docker: 0 } });
