@@ -5,6 +5,7 @@ import { currentIndividualConsent } from '../../shared/consent.ts';
 import type { SignContextResponse } from '../../shared/sign-context.ts';
 import type { Database } from '../adapters/db/schema.ts';
 import { readVerifiedEmails } from '../adapters/db/sessions-read.ts';
+import { joinAll } from './join-all.ts';
 import { listViewerSignatures } from './sign-context-queries.ts';
 import { documentView, repositoryView, standing } from './sign-context-view.ts';
 import { resolveSignTarget, type SignViewer } from './sign-target.ts';
@@ -44,7 +45,7 @@ export async function loadSignContext(db: Kysely<Database>, query: SignContextQu
   }
   const { repository, scope, document } = target;
   const { viewer } = query;
-  const [signatures, emails] = await Promise.all([
+  const [signatures, emails] = await joinAll([
     listViewerSignatures(db, scope, viewer.userId, document.id),
     readVerifiedEmails(db, viewer.sessionRowId),
   ]);

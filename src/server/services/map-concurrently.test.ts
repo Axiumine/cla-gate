@@ -47,6 +47,30 @@ test('the first failure of a group is the one thrown', async () => {
   await expect(run).rejects.toThrow('failed 1');
 });
 
+test.each([
+  ['rejects', (error: Error) => Promise.reject(error)],
+  [
+    'throws before it returns a promise',
+    (error: Error): Promise<number> => {
+      throw error;
+    },
+  ],
+])('when an item %s, the failure is thrown only after the rest of its group has settled', async (_how, fail) => {
+  const held = Promise.withResolvers<number>();
+  const failure = new Error('second');
+  let over = false;
+  const run = mapConcurrently([1, 2, 3], 3, (item) => (item === 2 ? fail(failure) : held.promise));
+  const outcome = expect(run).rejects.toBe(failure);
+  const ended = run.catch(() => {
+    over = true;
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(over).toBe(false);
+  held.resolve(0);
+  await Promise.all([outcome, ended]);
+  expect(over).toBe(true);
+});
+
 test.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
   'a concurrency of %s is a RangeError, and nothing runs',
   async (concurrency) => {

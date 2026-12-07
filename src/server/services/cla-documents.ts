@@ -7,6 +7,7 @@ import { findDocument, listDocuments, listRepositoryDocuments } from './cla-docu
 import type { DocumentPosition, ListedDocument, RepositoryDocuments, StoredDocument } from './cla-document-types.ts';
 import { findDraftedDocumentIds, findDraftRevision } from './cla-draft-queries.ts';
 import { ClaRuleError } from './cla-rule-error.ts';
+import { joinAll } from './join-all.ts';
 
 // What can be read of the CLA documents of a tenant (E12-S01): one document, a page of them, and those of a repository.
 // Creating and renaming are in cla-document-changes.ts. A rule a request can break is a `ClaRuleError` (cla-rule-error.ts).
@@ -26,7 +27,7 @@ export async function readDocument(
   scope: TenantScope,
   documentId: number,
 ): Promise<DocumentDetail> {
-  const [document, draftRevision] = await Promise.all([
+  const [document, draftRevision] = await joinAll([
     findDocument(db, scope, documentId),
     findDraftRevision(db, scope, documentId),
   ]);

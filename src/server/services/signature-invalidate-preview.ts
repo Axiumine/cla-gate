@@ -6,6 +6,7 @@ import type { TenantScope } from '../adapters/db/tenant-scope.ts';
 import { countEnforcingRepositories } from './cla-enforcing-queries.ts';
 import { ClaRuleError } from './cla-rule-error.ts';
 import { findDocumentPlacement } from './document-placement.ts';
+import { joinAll } from './join-all.ts';
 import { countActiveSignatures, type MajorOfDocument } from './signature-invalidate-queries.ts';
 
 // What invalidating a major would do, as counts only (E15-S04): the maintainer reads them before confirming, and the confirmation
@@ -30,7 +31,7 @@ export async function previewInvalidation(
   if ((await findDocumentPlacement(db, scope, target.documentId)) === null) {
     throw new ClaRuleError('not_found');
   }
-  const [activeSignatures, affectedRepositories] = await Promise.all([
+  const [activeSignatures, affectedRepositories] = await joinAll([
     countActiveSignatures(db, scope, target),
     countEnforcingRepositories(db, scope, target.documentId),
   ]);

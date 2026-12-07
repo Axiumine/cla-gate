@@ -4,6 +4,7 @@ import type { Kysely } from 'kysely';
 import type { Database } from '../adapters/db/schema.ts';
 import type { TenantScope } from '../adapters/db/tenant-scope.ts';
 import { domainApprovals } from './corporate-approval-coverage-queries.ts';
+import { joinAll } from './join-all.ts';
 
 // The domain rule of the claim of an employee (E21-S04), split from `corporate-claim-match.ts`, which keeps the order in which the rules are tried.
 
@@ -16,7 +17,7 @@ export async function domainParents(
   scope: TenantScope,
   domains: readonly string[],
 ): Promise<Map<number, number>> {
-  const found = await Promise.all(domains.map((domain) => domainApprovals(db, scope, domain)));
+  const found = await joinAll(domains.map((domain) => domainApprovals(db, scope, domain)));
   const parents = new Map<number, number>();
   for (const { approvalId, agreementId } of found.flat()) {
     const known = parents.get(agreementId);

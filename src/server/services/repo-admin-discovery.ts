@@ -3,6 +3,7 @@
 import type { Kysely } from 'kysely';
 import type { InstallationRowId } from '../adapters/db/installation-row-id.ts';
 import type { Database } from '../adapters/db/schema.ts';
+import { joinAll } from './join-all.ts';
 import type { RoleViewer } from './org-admin.ts';
 import { type ProbeBudget, ProbeBudgetExhaustedError } from './probe-budget.ts';
 import { listRepoAdminCandidates } from './repo-admin-candidates.ts';
@@ -100,7 +101,7 @@ class Probes<T> {
     const workers = Array.from({ length: Math.min(DISCOVERY_CONCURRENCY, this.#candidates.length) }, () =>
       this.#work(),
     );
-    await Promise.all(workers);
+    await joinAll(workers);
   }
 
   async #work(): Promise<void> {

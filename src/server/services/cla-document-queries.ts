@@ -6,6 +6,7 @@ import type { TenantScope } from '../adapters/db/tenant-scope.ts';
 import { REPOSITORY_NAME } from './cla-document-columns.ts';
 import { toDocument } from './cla-document-rows.ts';
 import type { DocumentPosition, RepositoryDocuments, StoredDocument } from './cla-document-types.ts';
+import { joinAll } from './join-all.ts';
 
 // The statements that read the CLA documents of a tenant (E12-S01). Every one names the installation in its WHERE clause, so
 // a document id of another tenant finds nothing; the documents of a repository are read only for a repository that is
@@ -76,7 +77,7 @@ export async function listRepositoryDocuments(
   if (repository === undefined) {
     return null;
   }
-  const [repositoryScoped, installationScoped] = await Promise.all([
+  const [repositoryScoped, installationScoped] = await joinAll([
     selectDocuments(db, scope).where('d.repository_id', '=', repositoryId).execute(),
     selectDocuments(db, scope).where('d.repository_id', 'is', null).execute(),
   ]);
