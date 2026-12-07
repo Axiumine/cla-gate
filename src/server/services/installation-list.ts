@@ -6,7 +6,6 @@ import type { Database } from '../adapters/db/schema.ts';
 import type { Role } from '../domain/authz.ts';
 import { listAdministrableInstallations } from './installation-queries.ts';
 import { findRoles } from './installation-roles.ts';
-import { joinAll } from './join-all.ts';
 import type { RoleViewer } from './org-admin.ts';
 import { PROBE_BUDGETS, ProbeBudget } from './probe-budget.ts';
 import { countRepositories } from './repository-count-queries.ts';
@@ -53,7 +52,7 @@ export async function listAdministeredInstallations(
     installations,
     new ProbeBudget(PROBE_BUDGETS.installationList),
   );
-  const counted = await joinAll(
+  const counted = await Promise.all(
     held.map(async ({ installation, role }) => ({
       installation,
       role,

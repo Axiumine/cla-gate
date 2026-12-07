@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { MAX_MERGE_GROUP_COMMITS, MAX_MERGE_GROUP_PULL_REQUESTS } from '../../domain/merge-group.ts';
 import { type ListingScope, readHistory } from '../evaluate-pr/commit-history.ts';
-import { mapConcurrently } from '../map-concurrently.ts';
+import { mapJoined } from '../map-concurrently.ts';
 
 // Which pull requests a merge queue's group holds (E22-S01). A merge group cannot be read back from GitHub: the webhook gives its
 // head and base SHAs and the name of its branch, and that is all. So the pull requests are found in two steps, and every doubt
@@ -38,7 +38,7 @@ const UNDETERMINED: Discovered = { kind: 'undetermined' };
 
 /** The open pull requests GitHub associates with the commits `shas`, as numbers; a closed one is not a member of a group in the queue. */
 async function openPullRequestsOf(scope: ListingScope, shas: readonly string[]): Promise<number[]> {
-  const found = await mapConcurrently(shas, LOOKUP_CONCURRENCY, (sha) =>
+  const found = await mapJoined(shas, LOOKUP_CONCURRENCY, (sha) =>
     scope.github.listPullRequestsForCommit(scope.githubInstallationId, scope.fullName, sha),
   );
   return found.flat().flatMap((pull) => (pull.state === 'open' ? [pull.number] : []));

@@ -3,7 +3,6 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { joinAll } from '../../services/join-all.ts';
 
 /** A migration as the runner sees it: its file name, its SQL and the SHA-256 of that SQL. */
 export interface MigrationFile {
@@ -53,7 +52,7 @@ function assertUniqueNumbers(files: readonly MigrationFile[]): void {
 export async function loadMigrationFiles(directory: string): Promise<MigrationFile[]> {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- the directory is fixed by the caller (the migrations folder), never user input
   const names = (await readdir(directory)).filter((name) => name.endsWith('.sql'));
-  const files = await joinAll(
+  const files = await Promise.all(
     names.map(async (name) => {
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- name comes from readdir of the migrations directory, which the caller fixed
       const sql = await readFile(path.join(directory, name), 'utf8');

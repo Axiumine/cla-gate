@@ -6,7 +6,6 @@ import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import { type Kysely, sql } from 'kysely';
 import type { z } from 'zod';
 import { healthResponseSchema, readyResponseSchema, unavailableResponseSchema } from '../../../shared/health.ts';
-import { joinAll } from '../../services/join-all.ts';
 import type { JobQueue } from '../../services/ports/jobs.ts';
 import type { Database } from '../db/schema.ts';
 
@@ -76,7 +75,7 @@ export const healthRoutes: FastifyPluginCallbackZod<HealthRoutesOptions> = (app,
     { schema: { response: { 200: readyResponseSchema, 503: unavailableResponseSchema } }, config: PROBE },
     async (request, reply): Promise<z.infer<typeof readyResponseSchema | typeof unavailableResponseSchema>> => {
       const timeoutMs = options.readinessTimeoutMs;
-      const [database, queue] = await joinAll([
+      const [database, queue] = await Promise.all([
         databaseAnswers(options.db, timeoutMs),
         queueReady(options.queue, timeoutMs),
       ]);

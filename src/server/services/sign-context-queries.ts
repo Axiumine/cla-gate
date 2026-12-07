@@ -4,7 +4,6 @@ import type { Kysely } from 'kysely';
 import type { InstallationRowId } from '../adapters/db/installation-row-id.ts';
 import type { Database } from '../adapters/db/schema.ts';
 import type { TenantScope } from '../adapters/db/tenant-scope.ts';
-import { joinAll } from './join-all.ts';
 
 // What the sign page context reads (E13-S02). The only statement that starts from a repository alone is
 // `findSignRepository`: the sign link names the repository by GitHub's id and nothing else, so the tenant is found from it.
@@ -161,7 +160,7 @@ export async function listViewerSignatures(
   userId: number,
   documentId: number,
 ): Promise<StoredSignature[]> {
-  const [live, revoked] = await joinAll([
+  const [live, revoked] = await Promise.all([
     signaturesOf(db, scope, userId, documentId).where('s.revoked_at', 'is', null).orderBy('s.id').execute(),
     signaturesOf(db, scope, userId, documentId)
       .where('s.revoked_at', 'is not', null)
