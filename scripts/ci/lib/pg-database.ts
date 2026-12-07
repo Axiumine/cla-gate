@@ -6,6 +6,7 @@
 // that is being dropped. `with (force)` may be refused to that role, so a drop is the plain one, tried again.
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
+import { z } from 'zod';
 
 /** The little of a node-postgres client that this housekeeping needs. */
 export interface Admin {
@@ -42,6 +43,18 @@ const CONNECT_TIMEOUT_MS = 10_000;
 /** A single connection to the database `url` names. The URL holds a password: never log it. */
 export function openAdmin(url: string): Promise<pg.Client> {
   return connectedClient(new pg.Client({ connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS }));
+}
+
+const CLOCK = 'select extract(epoch from now())::float8 as seconds';
+const clockSchema = z.tuple([z.object({ seconds: z.number() })]);
+
+/**
+ * The server's own time in milliseconds. CI names its databases by it and the sweep ages them by it, so the clocks of the
+ * machines that run the jobs play no part: one that is wrong could otherwise have a running job's database dropped.
+ */
+export async function serverNowMs(admin: Admin): Promise<number> {
+  const [{ seconds }] = clockSchema.parse((await admin.query(CLOCK)).rows);
+  return seconds * 1000;
 }
 
 /** `object_in_use`: another session is connected to the database. */

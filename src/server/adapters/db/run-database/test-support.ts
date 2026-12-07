@@ -20,6 +20,7 @@ import {
   createDatabase,
   type Pause,
   removeDatabase,
+  serverNowMs,
 } from '../../../../../scripts/ci/lib/pg-database.ts';
 import { testDatabaseUrl } from '../test-database-guard/test-support.ts';
 
@@ -41,12 +42,15 @@ export function runDatabaseName(env: Environment, nowMs: number, hex: string): s
   return isCiRun(env) ? ciDatabaseName(nowMs, hex) : `cla_test_${hex}`;
 }
 
-/** Creates the runtime role `cla_app` (a cluster-wide object) unless it exists. */
+/**
+ * Creates the runtime role `cla_app` (a cluster-wide object) unless it exists, and without a login: the tests only ever
+ * switch into it, and on a server that CI shares it must not be able to log in (docs/ci-runners.md).
+ */
 export const ENSURE_RUNTIME_ROLE = `
   do $$
   begin
     if not exists (select 1 from pg_roles where rolname = 'cla_app') then
-      create role cla_app login;
+      create role cla_app nologin;
     end if;
   end
   $$`;
@@ -62,12 +66,17 @@ async function createOwnDatabase(admin: Admin, name: string, env: Environment, w
   }
 }
 
-/** The database of the run. With a database per worker the runtime role is made here, once, before the workers race to. */
-export async function createRunDatabase(admin: Admin, name: string, env: Environment, wait: Pause): Promise<void> {
+/**
+ * Makes the database of the run and returns its name, with the server's time in it for a CI run (the sweep compares with the
+ * same clock). With a database per worker the runtime role is made here too, once, before the workers race to.
+ */
+export async function createRunDatabase(admin: Admin, env: Environment, hex: string, wait: Pause): Promise<string> {
+  const name = runDatabaseName(env, await serverNowMs(admin), hex);
   await createOwnDatabase(admin, name, env, wait);
   if (isPerWorker(env)) {
     await admin.query(ENSURE_RUNTIME_ROLE);
   }
+  return name;
 }
 
 const namesSchema = z.array(z.object({ datname: z.string() }));

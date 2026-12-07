@@ -9,6 +9,7 @@ import {
   openAdmin,
   pause,
   removeDatabase,
+  serverNowMs,
 } from './pg-database.ts';
 import { fakeServer, sqlError } from './test-support.ts';
 
@@ -25,6 +26,16 @@ test('the SQLSTATE of a database error, and nothing for any other value', () => 
   expect(codeOf(new Error('x'))).toBeUndefined();
   expect(codeOf({ code: '55006' })).toBeUndefined();
   expect(codeOf(undefined)).toBeUndefined();
+});
+
+test("the server's time is read from the server, in milliseconds", async () => {
+  const server = fakeServer([], () => [{ seconds: 1_800_000_000.5 }]);
+  await expect(serverNowMs(server)).resolves.toBe(1_800_000_000_500);
+  expect(server.statements).toEqual(['select extract(epoch from now())::float8 as seconds']);
+});
+
+test.each([[[]], [[{ seconds: '1800000000' }]], [[{}]]])('an answer of %j is no time', async (rows) => {
+  await expect(serverNowMs(fakeServer([], () => rows))).rejects.toThrow();
 });
 
 test('a database is copied from template0 and dropped without force, with its name quoted', async () => {

@@ -4,14 +4,8 @@ import { randomBytes } from 'node:crypto';
 import process from 'node:process';
 import type { TestProject } from 'vitest/node';
 import { openAdmin, pause } from '../../../../scripts/ci/lib/pg-database.ts';
-import { createRunDatabase, removeRunDatabase, runDatabaseName } from './run-database/test-support.ts';
-import {
-  ALLOW_APP_DATABASE,
-  APP_DATABASE_QUERY,
-  type Inspection,
-  refusalFor,
-  testDatabaseUrl,
-} from './test-database-guard/test-support.ts';
+import { createRunDatabase, removeRunDatabase } from './run-database/test-support.ts';
+import { ALLOW_APP_DATABASE, refuseAppDatabase, testDatabaseUrl } from './test-database-guard/test-support.ts';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -24,9 +18,23 @@ declare module 'vitest' {
 export type SetupEnv = Readonly<Record<string, string | undefined>>;
 export type SetupProject = Pick<TestProject, 'provide'>;
 
+const randomHex = (): string => randomBytes(6).toString('hex');
+
+/** Makes the database of a run, unless the one `url` names is an application database, and returns its name. */
+async function makeRunDatabase(url: string, env: SetupEnv, hex: string): Promise<string> {
+  const admin = await openAdmin(url);
+  try {
+    const { [ALLOW_APP_DATABASE]: allowed } = env;
+    await refuseAppDatabase(admin, allowed);
+    return await createRunDatabase(admin, env, hex, pause);
+  } finally {
+    await admin.end();
+  }
+}
+
 /**
  * The setup behind {@link setup}, with the environment and the project passed in so that a test can run it against a server
- * of its own. Without `DATABASE_URL` there is nothing to prepare and the tests use PGlite. With it, the setup connects to the
+ * of its own, and the random part of the name so that it can tell its databases from those of other runs on that server. Without `DATABASE_URL` there is nothing to prepare and the tests use PGlite. With it, the setup connects to the
  * database the URL names, refuses to go on when that database holds `schema_migrations` (unless `CLA_TEST_ALLOW_APP_DATABASE`
  * is `1`, E19-S10), and otherwise creates `cla_test_<random>` (`cla_ci_<time>_<random>` in a CI run on a shared server). The
  * named database is only read, never written. No connection is held while the tests run: a shared server may close an idle one.
@@ -34,25 +42,14 @@ export type SetupProject = Pick<TestProject, 'provide'>;
 export async function setupTestDatabase(
   project: SetupProject,
   env: SetupEnv,
+  random: () => string = randomHex,
 ): Promise<(() => Promise<void>) | undefined> {
-  const { DATABASE_URL: url = '', [ALLOW_APP_DATABASE]: allowed } = env;
+  const { DATABASE_URL: url = '' } = env;
   if (url === '') {
     project.provide('testDatabaseUrl', undefined);
     return undefined;
   }
-  const name = runDatabaseName(env, Date.now(), randomBytes(6).toString('hex'));
-  const admin = await openAdmin(url);
-  try {
-    const { rows } = await admin.query<Inspection>(APP_DATABASE_QUERY);
-    // A select without a table always answers one row; should it ever not, the run is refused rather than let through.
-    const refusal = refusalFor(rows.at(0) ?? { name: '', holds_migrations: true }, allowed);
-    if (refusal !== undefined) {
-      throw new Error(refusal);
-    }
-    await createRunDatabase(admin, name, env, pause);
-  } finally {
-    await admin.end();
-  }
+  const name = await makeRunDatabase(url, env, random());
   project.provide('testDatabaseUrl', testDatabaseUrl(url, name));
   return async () => {
     const again = await openAdmin(url);

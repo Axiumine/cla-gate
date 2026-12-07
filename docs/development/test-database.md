@@ -18,38 +18,39 @@
 
 ## Use a server that holds nothing you need
 
-Databases are separate, roles are not: a role is an object of the whole server. The suite needs the runtime role `cla_app` (migration 001 grants to it, and the tests create it when it is missing), and the suites that run with `CLA_ROLE_TESTS=1` create, rename, alter and drop roles of their own while they test the provisioning script. Dropping the throw-away database undoes none of that. Therefore:
+Databases are separate, roles are not: a role is an object of the whole server. The suite needs the runtime role `cla_app` (migration 001 grants to it; the tests only switch into it, and create it without a login when it is missing), and the suites that run with `CLA_ROLE_TESTS=1` create, rename, alter and drop roles of their own while they test the provisioning script. Dropping the throw-away database undoes none of that. Therefore:
 
 - Use a server that exists for development and testing: `postgres.gio.lan`. Never a container on your machine.
 - Never use a server that holds real signatures. They are legal evidence, and a test run is not something to expose them to. Never use the server of an operator stack ([install](../operations/install.md)) either.
 - Do not run two suites against one server at the same time when `CLA_ROLE_TESTS=1` is set, because they would change the same roles.
 
+`postgres.gio.lan` is also the server that CI uses ([CI runners](../ci-runners.md#the-lan-postgresql-server)). **`cla_app` must stay `NOLOGIN` there:** whoever may switch into it could otherwise give it a password and log in as it, and CI refuses to run while it can. So no real deployment and no application database may use that cluster's `cla_app`, and `scripts/provision-database.sh` is never run against it, because the script gives `cla_app` a login again.
+
 Do not export a production `DATABASE_URL` in a shell that also runs `yarn test` or `yarn dev`. `yarn test` would connect to that server with those credentials and create and drop databases there, and `yarn dev` and `yarn db:migrate` use whatever `DATABASE_URL` or `MIGRATION_DATABASE_URL` is set, so the migrations would run on production. The guard stops the usual case (the URL names the application database), but not a production user that names another database. Keep production credentials out of the shell you develop in, and give the test URL on the command line of the run (`DATABASE_URL=... yarn test`) instead of exporting it.
 
 ## The test role
 
-The user in `DATABASE_URL` must be allowed to create databases. It does not need to be a superuser, and for the ordinary suite it should not be one. `scripts/provision-database.sh` creates such a role when `CLA_TEST_ROLE` is set, together with `CLA_TEST_PASSWORD` or `CLA_TEST_PASSWORD_FILE` (at least 16 characters; the header of the script lists all its inputs). The role can log in, create databases and roles, is not a superuser, belongs to neither application role, and has no `CONNECT` on the application database `cla`, so it cannot read the data of the stack it sits next to. The script refuses to create it when `NODE_ENV=production`. Because the role cannot connect to `cla`, the URL names the maintenance database `postgres`.
+The user in `DATABASE_URL` must be allowed to create databases. It does not need to be a superuser, and for the ordinary suite it should not be one: the commands below make a role that can log in and create databases and nothing else. The URL names the maintenance database `postgres`.
 
-One more statement is needed, once, after the script. Tests that act as the runtime role (`set local role cla_app`) must be allowed to switch into it, and the script keeps the test role out of both application roles on purpose: it removes any membership between them whenever it runs. Without the statement those tests fail with `permission denied to set role "cla_app"`. With it, the whole server suite passes as the test role, the tests that need `CLA_ROLE_TESTS=1` excepted (below). Run the statement again after every later run of the script:
+One more statement is needed, once. Tests that act as the runtime role (`set local role cla_app`) must be allowed to switch into it. Without the statement those tests fail with `permission denied to set role "cla_app"`. With it, the whole server suite passes as the test role, the tests that need `CLA_ROLE_TESTS=1` excepted (below):
 
 ```sql
 grant cla_app to cla_test with inherit false, set true;
 ```
 
-Run the script once from a checkout on any machine that has `psql` 15 or later. The administrator is named by libpq's variables (`PGHOST`, `PGPORT`, `PGUSER`, and a password from `PGPASSWORD`, `PGPASSFILE` or a prompt). The script also provisions the application database and its two roles, so it needs their passwords; they are development values, and they are the ones `~/.config/cla/dev.env` names. The script sets each role's password to the one it is given, so when `cla_owner` or `cla_app` already exist on the server, put their current passwords into the files first:
+Run the commands once from a checkout on any machine that has `psql`. The administrator is named by libpq's variables or by the options shown (a password comes from `PGPASSWORD`, `PGPASSFILE` or a prompt). `cla_app` exists on `postgres.gio.lan` already; where it does not, the administrator creates it `nologin`. When the role `cla_test` exists too, the creation fails and changes nothing: put its password into `.local/test-password` instead.
 
 ```sh
 mkdir -p .local
-(umask 077 && for name in owner app test; do [ -s ".local/$name-password" ] || openssl rand -hex 16 > ".local/$name-password"; done)
-PGHOST=postgres.gio.lan PGUSER=postgres \
-  CLA_OWNER_PASSWORD_FILE=.local/owner-password CLA_APP_PASSWORD_FILE=.local/app-password \
-  CLA_TEST_ROLE=cla_test CLA_TEST_PASSWORD_FILE=.local/test-password \
-  sh scripts/provision-database.sh
+(umask 077 && [ -s .local/test-password ] || openssl rand -hex 16 > .local/test-password)
+printf "create role cla_test login createdb password '%s';\n" "$(cat .local/test-password)" | psql -h postgres.gio.lan -U postgres
 psql -h postgres.gio.lan -U postgres -c 'grant cla_app to cla_test with inherit false, set true'
 DATABASE_URL="postgres://cla_test:$(cat .local/test-password)@postgres.gio.lan/postgres" yarn test
 ```
 
-The passwords are hexadecimal, so the URL needs no percent-encoding; a password with other characters needs it. `.local/` is ignored by Git.
+The password is hexadecimal, so the URL needs no percent-encoding; a password with other characters needs it. `.local/` is ignored by Git.
+
+On a server of your own that CI does not use, `scripts/provision-database.sh` can make a test role as well, when `CLA_TEST_ROLE` is set together with `CLA_TEST_PASSWORD` or `CLA_TEST_PASSWORD_FILE` (the header of the script lists all its inputs). That role can also create roles, belongs to neither application role and has no `CONNECT` on the application database `cla`, which the script provisions with a login for `cla_app`; it needs the grant above after every run, and the script refuses to create it when `NODE_ENV=production`.
 
 ## Real-Postgres-only suites
 
@@ -57,7 +58,7 @@ A test that PGlite cannot run is marked `realPostgresOnly`. It is skipped with t
 
 Never set `CLA_ROLE_TESTS=1` against `postgres.gio.lan`: those tests need a superuser, rename and alter `cla_app` and create roles with attributes of their own, for the whole server (as the test role they fail with `permission denied to rename role`). CI runs them on a server that exists for the run (next section). `REQUIRE_REAL_POSTGRES=1` turns a skip into a failure when the run falls back to PGlite, which is how the CI jobs notice a missing database. The tests of the provisioning script run `psql` in the container that `CLA_PG_CONTAINER` names when it is set, and otherwise the `psql` of the host, which must then be version 15 or later.
 
-A guard test in `src/server/adapters/db/global-setup.test.ts` backs everything above. It creates a sentinel database with a table and a row, runs the setup and the teardown of the suite against that server, and checks that the sentinel is unchanged and that the set of databases the role owns equals the set before. It also checks that a database that holds `schema_migrations` is refused, with nothing created, and that only `CLA_TEST_ALLOW_APP_DATABASE=1` lifts the refusal.
+A guard test in `src/server/adapters/db/global-setup.test.ts` backs everything above. It creates a sentinel database with a table and a row, runs the setup and the teardown of the suite against that server, and checks that the sentinel is unchanged and that no database of that setup is left. It looks only for names it can tell are its own, so other runs on the server do not disturb it. It also checks that a database that holds `schema_migrations` is refused, with nothing created, and that only `CLA_TEST_ALLOW_APP_DATABASE=1` lifts the refusal.
 
 ## The CI way
 
@@ -69,4 +70,4 @@ CI uses two kinds of server ([CI runners](../ci-runners.md#the-lan-postgresql-se
 | `postgres`, `dev` | a container of the job | the files with role tests, `CLA_ROLE_TESTS=1` |
 | `postgres-parity`, `testing` | the LAN server, as the role `cla_ci` | the rest of the `server` project, a database per worker |
 
-On the LAN server the role `cla_ci` can log in and create databases, is not a superuser, has no `CREATEROLE`, and may switch into `cla_app` (`inherit false, set true`). Before its tests a job runs `scripts/ci/postgres.ts` in its `lan` mode, which refuses a server that is not PostgreSQL 18 or a role that may change roles and drops the `cla_ci_` databases older than two hours that the role owns. It never touches a `cla_test_` database. The container is the one `scripts/ci/postgres.ts` starts: the pinned image, a random free loopback port above 32768, a name that is unique per run, removed afterwards by a step that runs even when the job failed. Its user is the superuser of a container that exists for minutes, so it needs no test role and may run the role tests; the runner refuses to run them anywhere else. That helper is for CI only: never start it on a development machine.
+On the LAN server the role `cla_ci` can log in and create databases, is not a superuser, has no `CREATEROLE`, and may switch into `cla_app` (`inherit false, set true`). Before its tests a job runs `scripts/ci/postgres.ts` in its `lan` mode, which refuses a server that is not PostgreSQL 18, a role that may change roles and a `cla_app` that can log in or is missing, and drops the `cla_ci_` databases older than two hours, by the server's clock, that the role owns. It never touches a `cla_test_` database. The container is the one `scripts/ci/postgres.ts` starts: the pinned image, a random free loopback port above 32768, a name that is unique per run, removed afterwards by a step that runs even when the job failed. Its user is the superuser of a container that exists for minutes, so it needs no test role and may run the role tests; the runner refuses to run them anywhere else. That helper is for CI only: never start it on a development machine.

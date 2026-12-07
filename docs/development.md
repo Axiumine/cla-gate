@@ -25,6 +25,8 @@ yarn gate                                    # local equivalent of CI's static +
 - Docker stays only where nobody develops: the CI jobs on the runners and the operators' self-hosting stack ([install](operations/install.md)).
 - What needs a container is left to CI: the `postgres`, `e2e`, `caddy` and `container` jobs. A pull request is how you run them.
 
+**Open point (2026-12-07), read before you provision.** CI uses `postgres.gio.lan` too, and needs `cla_app` there to have no login ([CI runners](ci-runners.md#the-lan-postgresql-server)). Never run `scripts/provision-database.sh` against it and never give `cla_app` a login there. The application database below needs both, so it cannot live on that server; where it lives is the maintainer's decision, not taken yet. The tests are not affected ([test database](development/test-database.md)).
+
 The server reads two variables. Keep them in a file outside the repository, readable by you only, for example `~/.config/cla/dev.env`:
 
 ```sh
@@ -32,7 +34,7 @@ DATABASE_URL=postgres://cla_app:<password>@postgres.gio.lan/cla
 MIGRATION_DATABASE_URL=postgres://cla_owner:<password>@postgres.gio.lan/cla
 ```
 
-The database and its two roles come from `scripts/provision-database.sh`, run once against the server if it is not provisioned yet; it sets the role passwords it is given ([test database](development/test-database.md#the-test-role) shows the command). Then run the server, loading the file in a subshell so that `yarn test` and the git hooks never see these variables:
+The database and its two roles come from `scripts/provision-database.sh`, run once against a server that CI does not use, if it is not provisioned yet; it sets the role passwords it is given (the header of the script lists its inputs). Then run the server, loading the file in a subshell so that `yarn test` and the git hooks never see these variables:
 
 ```sh
 (set -a; . ~/.config/cla/dev.env; set +a; yarn db:migrate)   # applies migrations/ as the owner role

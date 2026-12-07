@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { sql } from 'kysely';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { fakeServer, sqlError } from '../../../../../scripts/ci/lib/test-support.ts';
-import { emptyTestDatabase } from '../test-support.ts';
+import { freshPgliteDatabase } from '../snapshot/test-support.ts';
 import {
   createRunDatabase,
   ENSURE_RUNTIME_ROLE,
@@ -21,7 +21,12 @@ const CI = { CLA_TEST_CI_DATABASES: '1' };
 const PARALLEL = { CLA_PG_PER_WORKER: '1' };
 const RUN = 'cla_test_0123456789ab';
 const URL_ = `postgres://u:p@db.invalid:5432/${RUN}?sslmode=disable`;
+const HEX = '0123456789ab';
 const noWait = () => Promise.resolve();
+/** The time the scripted server tells, years away from the clock of the machine that runs this. */
+const SERVER_SECONDS = 2_000_000_000.75;
+const CLOCK = 'select extract(epoch from now())::float8 as seconds';
+const clockServer = () => fakeServer([], (statement) => (statement === CLOCK ? [{ seconds: SERVER_SECONDS }] : []));
 
 test('a database per worker is asked for with exactly CLA_PG_PER_WORKER=1', () => {
   expect(PER_WORKER).toBe('CLA_PG_PER_WORKER');
@@ -36,32 +41,38 @@ test("a run is named cla_test_<hex>, and CI's with a timestamp only for exactly 
 });
 
 test('an ordinary run creates one database and nothing else', async () => {
-  const server = fakeServer();
-  await createRunDatabase(server, RUN, {}, noWait);
-  expect(server.statements).toEqual([`create database "${RUN}" template template0`]);
+  const server = clockServer();
+  await expect(createRunDatabase(server, {}, HEX, noWait)).resolves.toBe(RUN);
+  expect(server.statements).toEqual([CLOCK, `create database "${RUN}" template template0`]);
 });
 
-test("a CI run's database does not wait for the standbys", async () => {
-  const server = fakeServer();
-  await createRunDatabase(server, RUN, CI, noWait);
+test("a CI run's database is named by the server's clock and does not wait for the standbys", async () => {
+  const server = clockServer();
+  const name = 'cla_ci_2000000000_0123456789ab';
+  await expect(createRunDatabase(server, CI, HEX, noWait)).resolves.toBe(name);
   expect(server.statements).toEqual([
-    `create database "${RUN}" template template0`,
-    `alter database "${RUN}" set synchronous_commit = off`,
+    CLOCK,
+    `create database "${name}" template template0`,
+    `alter database "${name}" set synchronous_commit = off`,
   ]);
 });
 
 test('with a database per worker the runtime role is made once, with the database of the run', async () => {
-  const server = fakeServer();
-  await createRunDatabase(server, RUN, PARALLEL, noWait);
+  const server = clockServer();
+  await createRunDatabase(server, PARALLEL, HEX, noWait);
   expect(server.statements.at(-1)).toBe(ENSURE_RUNTIME_ROLE);
 });
 
-test('the statement for the runtime role is the one a database accepts, once or twice', async () => {
-  const { db } = await emptyTestDatabase();
+// On a PGlite of its own, where the role does not exist yet, whatever server the run uses.
+test('the statement for the runtime role makes it without a login, and leaves it alone the second time', async () => {
+  const db = await freshPgliteDatabase();
+  onTestFinished(async () => {
+    await db.destroy();
+  });
   await sql.raw(ENSURE_RUNTIME_ROLE).execute(db);
   await sql.raw(ENSURE_RUNTIME_ROLE).execute(db);
   const { rows } = await sql`select rolcanlogin from pg_roles where rolname = 'cla_app'`.execute(db);
-  expect(rows).toEqual([{ rolcanlogin: true }]);
+  expect(rows).toEqual([{ rolcanlogin: false }]);
 });
 
 const listing = (names: readonly string[]) => (statement: string) =>
