@@ -20,6 +20,7 @@ test.each([
   ['a script with a source and a body', '<script src="/a.js">alert(1)</script>'],
   ['an empty script without a source', '<script></script>'],
   ['an upper-case tag', '<SCRIPT>alert(1)</SCRIPT >'],
+  ['an end tag a browser reads with attributes', '<script>alert(1)</script\t\n bar>'],
 ])('%s is an inline script', (_label, tag) => {
   expect(inlineScripts(`<body>${tag}</body>`)).toEqual([tag]);
 });

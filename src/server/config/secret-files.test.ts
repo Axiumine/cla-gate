@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { afterEach, expect, test, vi } from 'vitest';
 import { resolveSecretFiles } from './secret-files.ts';
@@ -128,7 +129,7 @@ test.each([
 ])('%s is `UNKNOWN`', (_label, thrown) => {
   const files = secretDirectory();
   const file = files.write('odd', 'x');
-  vi.spyOn(fs, 'statSync').mockImplementationOnce(() => {
+  vi.spyOn(fs, 'fstatSync').mockImplementationOnce(() => {
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- the point of the test: whatever is thrown, only a fixed code is printed
     throw thrown;
   });
@@ -158,6 +159,52 @@ test('a file that grew past 64 KiB between the size check and the read is refuse
   vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => Buffer.alloc(65_537, 'x'));
   expect(resolveSecretFiles({ SESSION_SECRET_FILE: file }, ONLY).issues).toEqual([
     { variable: 'SESSION_SECRET_FILE', rule: 'file is larger than 64 KiB' },
+  ]);
+});
+
+test('a named pipe is refused as no regular file, and opening it does not wait for a writer', () => {
+  const files = secretDirectory();
+  const pipe = files.at('pipe');
+  execFileSync('/usr/bin/mkfifo', [pipe]);
+  expect(resolveSecretFiles({ SESSION_SECRET_FILE: pipe }, ONLY).issues).toEqual([
+    { variable: 'SESSION_SECRET_FILE', rule: `cannot read ${pipe} (ENOTSUP)` },
+  ]);
+});
+
+test.each([
+  ['a value that is read', (files: ReturnType<typeof secretDirectory>) => files.write('ok', 'value\n')],
+  ['a directory', (files: ReturnType<typeof secretDirectory>) => files.root],
+  ['a file over 64 KiB', (files: ReturnType<typeof secretDirectory>) => files.write('big', 'x'.repeat(65_537))],
+])('the file is closed once, after %s', (_label, make) => {
+  const close = vi.spyOn(fs, 'closeSync');
+  resolveSecretFiles({ SESSION_SECRET_FILE: make(secretDirectory()) }, ONLY);
+  expect(close).toHaveBeenCalledTimes(1);
+  const [descriptor = -1] = close.mock.calls[0] ?? [];
+  expect(descriptor).toBeGreaterThan(2);
+  expect(() => fs.fstatSync(descriptor)).toThrow('EBADF');
+});
+
+test('the file is closed when the read fails', () => {
+  const file = secretDirectory().write('unreadable', 'x');
+  const close = vi.spyOn(fs, 'closeSync');
+  vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('boom'), { code: 'EIO' });
+  });
+  expect(resolveSecretFiles({ SESSION_SECRET_FILE: file }, ONLY).issues).toEqual([
+    { variable: 'SESSION_SECRET_FILE', rule: `cannot read ${file} (EIO)` },
+  ]);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+test('a descriptor that cannot be closed is an issue with the code, not a crash', () => {
+  const file = secretDirectory().write('closing', 'x');
+  const close = fs.closeSync.bind(fs);
+  vi.spyOn(fs, 'closeSync').mockImplementationOnce((descriptor) => {
+    close(descriptor);
+    throw Object.assign(new Error('boom'), { code: 'EIO' });
+  });
+  expect(resolveSecretFiles({ SESSION_SECRET_FILE: file }, ONLY).issues).toEqual([
+    { variable: 'SESSION_SECRET_FILE', rule: `cannot read ${file} (EIO)` },
   ]);
 });
 
