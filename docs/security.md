@@ -92,3 +92,7 @@ Every query is filtered by installation id and covered by cross-tenant tests. Un
 - The identity needs read access to one folder of one environment and nothing more (no write, no other project). Its client secret is a secret like the others: `Secret` type, masked in logs and errors, and it can come from `INFISICAL_CLIENT_SECRET_FILE`.
 - Only the secret variables of the server are taken from the answer, and never over a value or file the operator set: a compromised Infisical project can supply the secrets (that is what it is for) but not `NODE_OPTIONS`, `HOST`, `PUBLIC_BASE_URL` or the address of Infisical itself.
 - Fail closed: any failure ends the start with one line of names and numbers. No response body, token or value reaches an error, a log line or a metric; the log lists the variable names that were filled and nothing else.
+
+## Reporting a vulnerability
+
+The policy is [`SECURITY.md`](../SECURITY.md): reports go through GitHub's private vulnerability reporting (Security tab of the repository, "Report a vulnerability"), never a public issue; the maintainer acknowledges within 7 days and gives a first assessment within 14. The feature was switched on for the repository on 2026-12-03; secret scanning is on too.
