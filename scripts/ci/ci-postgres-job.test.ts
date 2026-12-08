@@ -149,6 +149,12 @@ test('server-soak proves that the soak can fail before it runs it, without the s
   expect(steps.filter((step) => step.if !== undefined)).toEqual([]);
 });
 
+// `postgres-parity` is a required check of `main`: a step with a condition could be left out and the job would still be green.
+// That it fails without the secret is pinned in lib/postgres-tests-cli.test.ts, and on another ref in ci-stages.test.ts.
+test('no step of postgres-parity has a condition, so it cannot be green without running its tests', () => {
+  expect(jobNamed('postgres-parity').steps.filter((step) => step.if !== undefined)).toEqual([]);
+});
+
 test('postgres runs the LAN files first, then the role files in a container of its own, which it always removes', () => {
   const steps = jobNamed('postgres').steps;
   const first = steps.findIndex((step) => step.name === LAN_TESTS);

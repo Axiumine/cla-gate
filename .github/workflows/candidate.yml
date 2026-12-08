@@ -4,9 +4,9 @@
 # The candidate stage: every push to testing, which is a fast-forward to a commit of dev whose integration checks are green.
 # These checks judge the commit that may go to main: their results depend on data that changes without a commit (Semgrep's
 # rulesets, the Trivy and Qodana vulnerability data) or they take long (leaks, server-soak). Nothing here repeats an earlier
-# stage, and nothing runs again when the same commit reaches main (CONTRIBUTING.md, "Branches"). `semgrep`, `trivy`, `qodana` and
-# `leaks` are the exact job names that `main` requires; `postgres-parity` and `server-soak` are informative until they have
-# proved stable. The mutation gate is not part of the stage yet: mutation.yml, by hand and on release tags.
+# stage, and nothing runs again when the same commit reaches main (CONTRIBUTING.md, "Branches"). `semgrep`, `trivy`, `qodana`,
+# `postgres-parity` and `leaks` are the exact job names that `main` requires (`postgres-parity` by the maintainer's decision of
+# 2026-12-07, before it has proved stable); `server-soak` is informative until it has. The mutation gate is not part of the stage yet: mutation.yml, by hand and on release tags.
 #
 # A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
 # right after the checkout unless the ref is refs/heads/testing (the step `Require the stage branch`): a commit that never
@@ -376,7 +376,8 @@ jobs:
           if-no-files-found: ignore
 
   # The ordinary server tests on a real PostgreSQL 18 server, so a difference between it and PGlite, or between the PGlite
-  # driver and node-postgres, shows up before main. Not a required check yet. It runs the `server` project without the files
+  # driver and node-postgres, shows up before main. A required check of `main`: no condition on the job or a step, and it fails
+  # without the secret or when the server does not answer. It runs the `server` project without the files
   # that `postgres` (integration.yml) already ran on this commit (`yarn ci:postgres-tests parity`), so no test runs on both
   # stages, in one leg with a database per Vitest worker (CLA_PG_PER_WORKER=1) on the shared LAN server, as the role
   # `cla_ci`. The URL is the secret CI_DATABASE_URL of the environment `ci-postgres` (branches dev and testing only), in the
@@ -384,7 +385,7 @@ jobs:
   postgres-parity:
     name: postgres-parity
     runs-on: [self-hosted, Linux, X64, cla-ci]
-    # Estimated at 12 to 17 minutes from a local measurement; unmeasured on the runner. 60 is the most rule R4 allows.
+    # 11 min 23 s in its one green run so far (47944744399, 2026-12-08). 60 is the most rule R4 allows.
     timeout-minutes: 60
     environment: ci-postgres
     steps:
@@ -478,7 +479,7 @@ jobs:
   server-soak:
     name: server-soak
     runs-on: [self-hosted, Linux, X64, cla-ci]
-    # Estimated at under 10 minutes from local runs on PGlite; unmeasured on the runner.
+    # 3 min 46 s in its one run so far (47944744399, 2026-12-08).
     timeout-minutes: 20
     environment: ci-postgres
     steps:

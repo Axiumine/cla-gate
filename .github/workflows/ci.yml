@@ -6,7 +6,7 @@
 # (CONTRIBUTING.md, "Branches"; docs/decisions.md):
 #   - this file: every pull request (`static`, `coverage`), next to codeql.yml (`codeql`);
 #   - integration.yml: every push to dev (`postgres`, `e2e`, `container`, `caddy`);
-#   - candidate.yml: every push to testing (`semgrep`, `trivy`, `qodana`, `leaks`);
+#   - candidate.yml: every push to testing (`semgrep`, `trivy`, `qodana`, `leaks`, `postgres-parity`, `server-soak`);
 #   - mutation.yml: by hand and on `v*` tags (`mutation`), in no stage until it is faster;
 #   - a push to main runs none of them, and no workflow has a schedule: a check runs only because a commit moved.
 # `static` and `coverage` are exact job names that branch protection requires on dev (CONTRIBUTING.md, "Repository

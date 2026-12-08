@@ -52,7 +52,7 @@ function readYaml(file: string): unknown {
 // slower than the fastest, and a job cannot be given more than 60. A leg is meant to take 15 to 20 and has 40. `coverage`, the
 // required check, only merges the four reports (a checkout, an install and about a minute) and has 15.
 // `postgres` runs the real-Postgres files only (about 5 minutes, unmeasured on the runner) and has 30; `postgres-parity` runs
-// the rest of the server project on the LAN server (estimated at 12 to 17 minutes) and has 60.
+// the rest of the server project on the LAN server (11 min 23 s in run 47944744399, 2026-12-08) and has 60.
 // `leaks` runs memlab on four screen scenarios (E18-S12), 5 to 10 minutes each on a loaded development machine on 2026-11-06,
 // next to the canary and the positive control, so it gets the 60 minutes the guard allows.
 const LONG_JOBS = new Map([
