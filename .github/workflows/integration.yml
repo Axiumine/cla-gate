@@ -4,7 +4,7 @@
 # The integration stage: every push to dev, which is every merged pull request. These checks need Docker, a database or a
 # browser. Nothing here repeats what the pull request ran (ci.yml, codeql.yml), and nothing here runs again when the same
 # commit reaches testing or main (CONTRIBUTING.md, "Branches"). `postgres` and `e2e` are the exact job names that `testing`
-# requires: a fast-forward of `testing` to a commit of dev needs both green on that commit.
+# requires: a promotion pull request from dev into `testing` needs both green on its head commit, the tip of dev.
 #
 # A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
 # right after the checkout unless the ref is refs/heads/dev (the step `Require the stage branch`): a commit that never

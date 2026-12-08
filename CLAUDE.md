@@ -57,7 +57,7 @@ Database: PostgreSQL on **`postgres.gio.lan`**. Never run Docker, directly or by
 
 ## Branch protection
 
-- Every change is a PR into `dev`; `testing`, then `main`, only fast-forward to a green commit.
+- Every change is a PR into `dev`; `testing`, then `main`, take a merge-commit PR.
 - Required checks: on dev `static`, `coverage`, `codeql`; on testing `postgres`, `e2e`; on main `semgrep`, `trivy`, `qodana`, `leaks`, `postgres-parity` (exact names; fail closed).
 - Flow, emergency unblock, commit policy: [`CONTRIBUTING.md`](CONTRIBUTING.md); runners, fork approval: [`docs/ci-runners.md`](docs/ci-runners.md).
 

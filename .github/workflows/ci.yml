@@ -4,7 +4,7 @@
 # CI is the authority: git hooks (lefthook.yml) are bypassable, the CI workflows repeat every check. The checks are split by
 # stage, one workflow file per stage, each with its own `on:`, so that no check runs twice on the way from dev to main
 # (CONTRIBUTING.md, "Branches"; docs/decisions.md):
-#   - this file: every pull request (`static`, `coverage`), next to codeql.yml (`codeql`);
+#   - this file: every pull request into dev (`static`, `coverage`), next to codeql.yml (`codeql`, every pull request);
 #   - integration.yml: every push to dev (`postgres`, `e2e`, `container`, `caddy`);
 #   - candidate.yml: every push to testing (`semgrep`, `trivy`, `qodana`, `leaks`, `postgres-parity`, `server-soak`);
 #   - mutation.yml: by hand and on `v*` tags (`mutation`), in no stage until it is faster;
@@ -29,6 +29,10 @@ name: CI
 
 on:
   pull_request:
+    # Only the pull requests that bring work into dev. A promotion (dev into testing, testing into main) carries code that
+    # already passed `static` and `coverage` on its way into dev, and the head commit of a promotion pull request holds the
+    # checks of its stage (CONTRIBUTING.md, "Branches").
+    branches: [dev]
   # A run by hand, for a person who asks for one.
   workflow_dispatch:
 
