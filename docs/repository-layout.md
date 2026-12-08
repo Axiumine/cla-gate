@@ -45,7 +45,8 @@ Items marked (planned) do not exist yet.
 │   │                            tenant queries and the source scan of the cross-tenant tests); pr-evaluation-links.ts (E09: the `check_run_id` and `comment_id` of `pr_evaluations`; pr-evaluation-links-fixture/ and tenant-links-fixture/ are test only); the session store (sessions.ts with sessions-create,
 │   │                            -delete, -model, -read, -row and -touch.ts; sessions-fixture/ is test only) and the
 │   │                            user upsert (users.ts); global-setup.ts (the throw-away database of a real-server run) and
-│   │                            test-database-guard/ (E19-S10: what the guard refuses, in test-support.ts); provision-database*.test.ts are the
+│   │                            test-database-guard/ (E19-S10: what the guard refuses, in test-support.ts) and run-database/ (test only: the names, creation
+│   │                            and removal of the databases of a run and of its workers); provision-database*.test.ts are the
 │   │                            real-Postgres tests of scripts/provision-database.sh
 │   │                            (E21: corporate-fixture/ is the rows of migration 020 for the database tests, and tenant-corporate-fixture/, -claim-fixture/, -coverage-fixture/,
 │   │                            -export-fixture/ and tenant-later-fixture/ carry the registry entries of the corporate statements; all test only)
@@ -330,6 +331,8 @@ Items marked (planned) do not exist yet.
 ├── scripts/qodana-gate/         tests of qodana.yaml, the token gate of the `qodana` job (it fails closed) and the exclude-comment rule
 ├── scripts/codeql-gate/         tests of .github/workflows/codeql.yml: triggers, matrix, permissions, pinned actions and the `codeql` aggregator job
 ├── scripts/scorecard/           tests of .github/workflows/scorecard.yml: the restrictions of the Scorecard API, permissions, pinned actions
+├── scripts/node-gyp-patch/      tests of the Yarn patch of node-gyp: the header install against a loopback server, and no unpatched node-gyp in yarn.lock
+├── scripts/yarn-age-gate.test.ts  the one-day age gate is set in .yarnrc.yml
 ├── scripts/ci-contract.test.ts  the CI contract test; scripts/ci-contract/ holds its parts (uses, workflow, required,
 │                                package-scripts, dependabot, test-support)
 ├── src/server/docs/             tests that keep docs/privacy.md true (privacy-inventory, privacy-retention, privacy-sections; privacy-doc/ is test only)
@@ -337,13 +340,14 @@ Items marked (planned) do not exist yet.
 ├── scripts/init-secrets.sh      creates secrets/ and .env for the operator stack, once and never overwriting (E19-S04); scripts/compose/ runs it in scratch checkouts and tests the compose files
 ├── scripts/provision-database.sh  scripts/provision-database.sql: the idempotent provisioning of the database, its roles and the pgboss schema (E19-S03); scripts/provision/ has the tests with a stub psql
 ├── scripts/docker/              tests of the Dockerfile contract, the .dockerignore entries, the absence of any publication path and the read-only-root guard; the Dockerfile parser they share is test support
+├── scripts/soak/                memory soak of the server process (`yarn soak`, `yarn soak:control`): judge, memory sample, load, fake GitHub, databases, queue in memory, server target and tests
 ├── scripts/smoke/  tests/smoke/  the container smoke test (E19-S08, S12): scripts/smoke is the harness (compose, wait, http, one-off containers, reconfigure, dummy GitHub App, proxy, operator-commands, cleanup) and tests/smoke the scenarios, run by `yarn smoke` (a Vitest project outside yarn test)
 ├── scripts/check-code-caps.ts   structure-cap ratchet, entry (runs natively on Node 26)
 ├── scripts/code-caps/           its modules (types, naming, nesting, collector, measure, files, baseline,
 │                                report, cli) and tests; a port of the Python tool; README.md describes the tool
-├── scripts/ci/                  CI helpers, run natively: free-port, postgres (start/stop the CI database container),
+├── scripts/ci/                  CI helpers, run natively: free-port, postgres (start/stop the CI database container; `lan` prepares the shared server), postgres-tests (the real-Postgres runs of CI: their files and flags),
 │                                check-runners (the workflow guard), caddy.ts (`yarn ci:caddy`, validates docker/Caddyfile in a throw-away container, E19-S05), smoke.ts (`yarn ci:smoke stop`), install-trivy (the pinned Trivy release for the `trivy` job); logic and tests in lib/ (caddy-cli, caddy-run, caddy-deps, trivy-install)
-├── scripts/dev/                 db.ts: local database on a random port (up, down, url, run); dev.ts: the Fastify and Vite dev servers (`yarn dev`); install-hooks.ts: the postinstall; logic and tests in lib/
+├── scripts/dev/                 db.ts: local database on a random port (up, down, url, run); dev.ts: the Fastify and Vite dev servers (`yarn dev`); install-hooks.ts: the postinstall; pre-push.ts: the pre-push hook, the push gate except for a promotion to testing or main; logic and tests in lib/
 ├── scripts/web/                 the web wiring: eslint-config.ts (the inline-text and Web Storage rules), theme-init-build.ts (bundles /theme-init.js),
 │                                test-support.ts, and the tests: vite-build.test.ts (builds the SPA and judges the output), vite-config, wiring,
 │                                serving-wiring, theme-wiring, theme-init-build, zod-jitless and biome
@@ -355,8 +359,10 @@ Items marked (planned) do not exist yet.
 ├── tests/smoke/                 the scenarios of the container smoke test (boot, compose files, hardening, roles, configured mode, failure, backup, TLS)
 ├── LICENSE                      AGPL-3.0-only
 ├── rules/                       Semgrep rules cache, created by `yarn semgrep:rules` (git-ignored, never committed)
-├── .github/workflows/ci.yml     jobs static, coverage, postgres, semgrep, trivy, mutation, e2e, caddy, container, leaks (self-hosted runners)
-│                                and qodana (GitHub-hosted, required, fails closed); .github/dependabot.yml
+├── .github/workflows/ci.yml     the pull request stage: static, coverage-shard and coverage; .github/dependabot.yml
+├── .github/workflows/integration.yml  push to dev: postgres, e2e, caddy, container
+├── .github/workflows/candidate.yml    push to testing: semgrep, trivy, leaks, postgres-parity, server-soak and qodana (GitHub-hosted, fails closed)
+├── .github/workflows/mutation.yml     the mutation gate: by hand and on v* tags
 ├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the required job `codeql`,
 │                                all GitHub-hosted
 ├── .github/workflows/scorecard.yml  OpenSSF Scorecard, published to api.scorecard.dev (README badge), GitHub-hosted
@@ -368,6 +374,7 @@ Items marked (planned) do not exist yet.
 ├── vite.config.ts                                                             the SPA build and the dev server (src/web is its root)
 ├── Dockerfile                                                                 the image, built from the checkout (E19-S01)
 ├── .nvmrc  mise.toml  .yarnrc.yml  package.json  yarn.lock  .gitattributes
+├── .yarn/patches/               Yarn patches of dependencies, named by `resolutions` in package.json (docs/decisions.md)
 ├── tsconfig.json                solution-style root (files: [])
 ├── tsconfig.base.json  tsconfig.server.json  tsconfig.server.test.json  tsconfig.web.json
 ├── tsconfig.web.build.json

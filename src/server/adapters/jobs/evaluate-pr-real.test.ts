@@ -22,12 +22,7 @@ import { createOrgMembershipCache } from '../../services/org-membership-cache.ts
 import { systemClock } from '../../services/ports/clock.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import {
-  migratedRuntimeDatabase,
-  realPostgresRolesOnly,
-  requireTestDatabaseUrl,
-  seedTenant,
-} from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl, seedTenant } from '../db/test-support.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
 
@@ -159,7 +154,7 @@ async function workersOver(db: Kysely<Database>, { fake, reporter, release }: Re
     db.transaction().execute((tx) => queue.enqueuer.enqueue(tx, { ...JOB, trigger }, { idempotencyKey: key }));
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'two jobs for one pull request run one after the other, and the result that stays is the one of the newer head SHA',
   async () => {
     const { owner, db } = await tenant();

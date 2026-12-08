@@ -21,12 +21,7 @@ import { recheckComment } from '../../services/recheck/recheck-comment.ts';
 import { rerunHeadSha } from '../../services/recheck/rerun-head-sha.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import {
-  migratedRuntimeDatabase,
-  realPostgresRolesOnly,
-  requireTestDatabaseUrl,
-  seedTenant,
-} from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl, seedTenant } from '../db/test-support.ts';
 import { jobIdFor } from './job-id.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
@@ -180,7 +175,7 @@ async function evaluations(owner: Kysely<Database>) {
   return rows.map((row) => [row.singleton_key, row.data.trigger]);
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'two commands at the same moment leave one evaluation on the queue, and the next one a window later is sent',
   async () => {
     const world = await scene();
@@ -205,7 +200,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a Re-run sends an evaluation for each open pull request of the head SHA, and shares the window of a /recheck on the same pull request',
   async () => {
     const world = await scene();

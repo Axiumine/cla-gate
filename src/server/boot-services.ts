@@ -19,6 +19,8 @@ export interface GitHubAndDatabaseOptions {
   readonly clock?: Clock | undefined;
   /** Defaults to the global `fetch`. */
   readonly fetch?: typeof fetch | undefined;
+  /** How the GitHub client waits for its rate limiter; defaults to a timer. */
+  readonly githubSleep?: ((milliseconds: number) => Promise<void>) | undefined;
   /** Opens the database, after the GitHub App has started. Defaults to node-postgres on `DATABASE_URL`. */
   readonly createDb?: ((config: AppConfig, logger: Logger) => Kysely<Database> | Promise<Kysely<Database>>) | undefined;
   /** Where the start-up database check reports a database that stays away (E19-S02). Defaults to stderr. */
@@ -50,7 +52,7 @@ export async function startGitHubAndDatabase(
 ): Promise<GitHubAndDatabase | undefined> {
   const { config, logger, clock, fetch } = options;
   const gate = new LateBoundGate();
-  const started = await startGitHubOrLog({ config, logger, clock, fetch, gate });
+  const started = await startGitHubOrLog({ config, logger, clock, fetch, gate, sleep: options.githubSleep });
   if (started === undefined) {
     return undefined;
   }

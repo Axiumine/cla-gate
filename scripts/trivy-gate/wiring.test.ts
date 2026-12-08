@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
+import { sourceTree } from '../../src/server/source-tree/test-support.ts';
 import { activeLines, ROOT, repoText, SCRIPTS, workflows } from '../semgrep-rules/test-support.ts';
 import { checkTrivyIgnoreFile } from './blame.ts';
 import { allCommands, commandsOf, trivyArgs, yamlOf } from './test-support.ts';
@@ -90,7 +91,7 @@ const SCANNED = [...filesBelow(path.join(ROOT, '.github')), 'mise.toml', 'leftho
 
 test('the files scanned for compromised releases are every file under .github/, mise.toml and lefthook.yml', () => {
   expect(SCANNED).toEqual(
-    expect.arrayContaining(['.github/workflows/ci.yml', '.github/dependabot.yml', 'mise.toml', 'lefthook.yml']),
+    expect.arrayContaining(['.github/workflows/candidate.yml', '.github/dependabot.yml', 'mise.toml', 'lefthook.yml']),
   );
 });
 
@@ -115,18 +116,19 @@ test.each(SCANNED.map((file) => [file]))(
 );
 
 test('the repository .trivyignore, when it exists, has a reason and a valid, unexpired expiry on every entry', () => {
-  expect(checkTrivyIgnoreFile(ROOT, new Date())).toEqual([]);
+  // The repository and not a Stryker sandbox, where git knows no commit of the file and every line would count as new.
+  expect(checkTrivyIgnoreFile(sourceTree(ROOT), new Date())).toEqual([]);
 });
 
 test('the lefthook jobs named trivy run the right scripts and have no missing-binary skip', () => {
   const job = z.object({ name: z.string(), group: z.object({ jobs: z.array(z.unknown()) }).optional() });
   const hooks = z
-    .object({ 'pre-commit': z.object({ jobs: z.array(job) }), 'pre-push': z.object({ jobs: z.array(job) }) })
+    .object({ 'pre-commit': z.object({ jobs: z.array(job) }), gate: z.object({ jobs: z.array(job) }) })
     .parse(yamlOf('lefthook.yml'));
   const inner = (jobs: readonly z.infer<typeof job>[], group: string) =>
     z.array(z.unknown()).parse(jobs.find((candidate) => candidate.name === group)?.group?.jobs);
   expect(inner(hooks['pre-commit'].jobs, 'staged-checks')).toContainEqual({ name: 'trivy', run: 'yarn trivy:secrets' });
-  expect(inner(hooks['pre-push'].jobs, 'static-analysis')).toContainEqual({ name: 'trivy', run: 'yarn trivy' });
+  expect(inner(hooks.gate.jobs, 'static-analysis')).toContainEqual({ name: 'trivy', run: 'yarn trivy' });
   expect(activeLines(repoText('lefthook.yml')).filter((line) => line.includes('trivy'))).toEqual([
     '- name: trivy',
     'run: yarn trivy:secrets',

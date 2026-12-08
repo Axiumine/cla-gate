@@ -2,11 +2,8 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import type { Kysely, KyselyPlugin } from 'kysely';
 import { parseGithubId } from '../../../shared/github-id.ts';
-import { loadMigrationFiles } from '../../adapters/db/migration-files.ts';
-import { migrate } from '../../adapters/db/migrator.ts';
-import { openPgliteDatabase } from '../../adapters/db/pglite.ts';
 import type { Database } from '../../adapters/db/schema.ts';
-import { MIGRATIONS_DIRECTORY } from '../../adapters/db/test-support.ts';
+import { migratedPgliteDatabase } from '../../adapters/db/test-support.ts';
 import { FIXTURE_IDS } from '../../adapters/github/webhook-fixture/test-support.ts';
 import type { InstallationUpsert } from '../installation-state.ts';
 import { createInstallationStore } from '../installation-store.ts';
@@ -78,8 +75,7 @@ export async function seedTenants(db: Kysely<Database>): Promise<void> {
 
 /** A migrated PGlite holding {@link TENANT}. The caller closes it, or hands it to the app, which does. */
 export async function tenantDatabase(): Promise<Kysely<Database>> {
-  const db = await openPgliteDatabase();
-  await migrate(db, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const db = await migratedPgliteDatabase();
   await seedTenants(db);
   return db;
 }

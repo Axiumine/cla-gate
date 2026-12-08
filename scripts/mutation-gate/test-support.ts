@@ -96,7 +96,7 @@ export function skipEnv(over: Readonly<Record<string, string | undefined>> = {})
   };
 }
 
-/** A completed scheduled run of ci.yml for `COMMIT`, the way the API lists it. */
+/** A completed scheduled run of mutation.yml for `COMMIT`, the way the API lists it. */
 export function runEntry(id: number, over: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return { id, head_sha: COMMIT, event: 'schedule', status: 'completed', conclusion: 'failure', ...over };
 }
@@ -116,7 +116,7 @@ function pageOf<T>(items: readonly T[], url: URL): T[] {
 /** A fake of the two endpoints: `runs` is the whole list of runs, `jobs` the whole list of jobs of each run (404 for any other). */
 export function githubOf(runs: readonly unknown[], jobs: Readonly<Record<number, readonly unknown[]>>) {
   return fakeGithub((url) => {
-    if (url.pathname.endsWith('/actions/workflows/ci.yml/runs')) {
+    if (url.pathname.endsWith('/actions/workflows/mutation.yml/runs')) {
       return { status: 200, body: { total_count: runs.length, workflow_runs: pageOf(runs, url) } };
     }
     // The path is .../actions/runs/<id>/jobs.

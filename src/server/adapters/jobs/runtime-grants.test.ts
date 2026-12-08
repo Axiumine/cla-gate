@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { type Kysely, type KyselyPlugin, type RawBuilder, RawNode, sql } from 'kysely';
 import { expect, onTestFinished, test } from 'vitest';
-import { openPgliteDatabase } from '../db/pglite.ts';
 import type { Database } from '../db/schema.ts';
 import {
   backendPid,
   emptyTestDatabase,
   ensureRuntimeRole,
+  freshPgliteDatabase,
   realPostgresOnly,
   waitUntilBlocked,
   withConnections,
@@ -35,7 +35,7 @@ async function can(db: Kysely<Database>, check: RawBuilder<boolean>): Promise<bo
 
 test('without the runtime role it does nothing and says so', async () => {
   // a fresh PGlite: on a real server the role is cluster-wide and other tests may have created it
-  const db = await openPgliteDatabase();
+  const db = await freshPgliteDatabase();
   onTestFinished(async () => {
     await db.destroy();
   });

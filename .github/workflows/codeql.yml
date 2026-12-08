@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# CodeQL code scanning, advanced setup, and a required check on main: `codeql` (the job below) joins `static`, `coverage` and
-# `qodana`. The names are what branch protection lists (CONTRIBUTING.md, "Repository protection"): renaming a job breaks the
-# rule. scripts/codeql-gate/ci-job.test.ts pins this file.
+# CodeQL code scanning, advanced setup, and a required check on dev: `codeql` (the job below) joins `static` and `coverage` of
+# the pull request stage (ci.yml). The names are what branch protection lists (CONTRIBUTING.md, "Repository protection"):
+# renaming a job breaks the rule. scripts/codeql-gate/ci-job.test.ts pins this file.
 #
 # Why a file of its own, on GitHub-hosted runners only: the analysis uploads its results to code scanning, which needs a token
 # with security-events: write, and docs/ci-runners.md keeps every write token off the shared self-hosted runners. The runner
@@ -32,10 +32,10 @@ name: CodeQL
 on:
   pull_request:
   push:
-    branches: [main]
-  # Weekly run on the default branch: new CodeQL queries find old code that no pull request touched.
-  schedule:
-    - cron: "41 4 * * 1"
+    # The one check that runs again on a commit after its pull request (CONTRIBUTING.md, "Branches"): code scanning compares a
+    # pull request with the analysis of its target branch, so dev needs one, and the alerts of the default branch are those of
+    # the last analysis of main. There is no schedule: new CodeQL queries reach old code with the next pull request.
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:

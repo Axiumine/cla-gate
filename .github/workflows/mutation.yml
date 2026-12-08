@@ -1,0 +1,282 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Giovanni Manzoni
+#
+# The mutation gate (E20-S04, E20-S05): by hand and on release tags `v*`. It belongs to no stage yet and no branch requires
+# it: it goes on the pushes to testing and becomes a required check of `main` once a full run takes 8 hours or less on a new
+# server (the maintainer, 2026-12-07). A tag starts this workflow and nothing else. GitHub offers a manual run only for a
+# workflow that the default branch has.
+#
+# Runners: the job runs on the shared self-hosted runner, spelled as the literal list [self-hosted, Linux, X64, cla-ci].
+# docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
+#
+# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
+# clean checkout, no sudo, tool state kept in the runner's temp directory, and no git hooks (the root postinstall skips
+# `lefthook install` when CI is set).
+#
+# Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
+name: Mutation
+
+on:
+  push:
+    tags: ["v*"]
+  # Manual run (E20-S04). `force` adds --force to the mutation run: needed after a snapshot or environment change, which
+  # Stryker's incremental mode does not notice. `shard` runs one shard of the mutation job (all by default), to repeat a
+  # failed one: a `choice` input, so GitHub itself refuses any value that is not in `options`, and the value only reaches
+  # the job as an environment variable. scripts/mutation-gate/ci-job.test.ts keeps the options equal to the shards.
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run every mutant again instead of reusing the incremental cache
+        type: boolean
+        default: false
+      shard:
+        description: Mutation shard to run (all runs every shard)
+        type: choice
+        default: all
+        options:
+          - all
+          - shared
+          - shared-cla
+          - config
+          - http-a-d
+          - http-e-o
+          - http-p-r
+          - http-s
+          - http-rest
+          - db
+          - root-reporting-ports
+          - domain-a-o
+          - domain-rest
+          - github-a-n
+          - github-o
+          - github-rest
+          - evaluation-a-l
+          - evaluation-rest
+          - services-installation
+          - services-a
+          - services-b-d
+          - services-co
+          - services-e-q
+          - services-r
+          - services-s
+          - services-other
+          - jobs-adapter
+          - evaluate-pr
+          - job-handlers
+          - sweep
+          - scripts
+
+permissions:
+  contents: read
+
+# Another prefix than the other workflows': groups are repository-wide. A run in progress is never cancelled, because its
+# shards are hours or days of work: a newer run of the same event on the same ref waits for it (GitHub keeps one pending run
+# per group and drops an older pending one). The event name is part of the group, so a manual run never drops the pending run
+# of a tag.
+concurrency:
+  group: mutation-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  YARN_ENABLE_TELEMETRY: "0"
+
+jobs:
+  # Mutation gate (E20-S04, E20-S05): one job per shard, `yarn mutate:shard` = Stryker with `--incremental` on one slice of the
+  # code. A cold run of all the server and shared mutants (4631 now, 3807 on 2026-11-02) does not fit one job on the shared
+  # runners (2026-11-02: cancelled at 45 minutes, then stopped at the initial test run), so on 2026-11-02 the maintainer
+  # decided to split the run by directory and not to mind the total time (scripts/mutation-gate/shards.ts has the shards, docs/quality-gates.md the
+  # measured sizes and times). The scripts scope (the caps tool) is one more shard of the same matrix. Not a required
+  # check of any branch yet (the header).
+  #
+  # When it runs: a `v*` tag and by hand. Not on a pull request, a push to a branch or a schedule: a cold sharded run holds
+  # the one runner for days.
+  #
+  # Skip when nothing changed (E20-S04), dormant: no workflow has a schedule any more. The step `decide` asks the Actions
+  # REST API (GET only, the job token with `actions: read`) whether the newest earlier completed run of this workflow of
+  # the event `schedule` with the same commit and a job `mutation (<shard>)` concluded that job `success`; if so every later
+  # step of the leg is skipped, and the leg ends green in about a minute. The newest run decides, so an older pass on the
+  # same commit never outranks a newer failure. A skipped leg is `success` too, so by induction a success on a
+  # commit means a cold --force pass of that shard on it; a budget stop, a timeout, a cancel and a score below the threshold
+  # are not `success`, so such a shard runs again. Only the schedule event can skip: a tag and a manual run never
+  # do. The lookup fails open: any error (network, a status other than 200, a rate limit, a
+  # shape that is not expected, a missing job, a cap on pages or runs) means "do not skip", and the step never fails because of
+  # it. A lost record costs time, never coverage. Every step after `decide` carries the gate
+  # `steps.decide.outputs.skip != 'true'` (the `always()` ones as `always() && ...`): scripts/mutation-gate/skip-job.test.ts
+  # computes that from this file, so a step added without the gate fails the test.
+  #
+  # The shards are shared-runner time that other repositories use too, so one workflow run starts one of them at a time
+  # (`max-parallel: 1`) and one failed shard does not cancel the others (`fail-fast: false`): each has its own score and
+  # its own cache. It was 2 until 2026-11-03: the first scheduled run held two of the three runners for hours and the pull
+  # request jobs queued behind it, and the nightly run's own `coverage`, `postgres` and `leaks` jobs asked for runners too. A
+  # leg may now take three hours (below), and the maintainer decided on 2026-11-02 not to mind the total time, so the cost,
+  # a cold run of twenty-nine shards that takes about twice as long, is accepted. A manual run can pick one shard (`shard`
+  # input, a `choice` that GitHub validates against its options; a test keeps the options, the list below and shards.ts
+  # equal); the matrix value only ever reaches the job through an environment variable, never a command line.
+  #
+  # What `max-parallel` does not do, accepted on 2026-11-02: it limits one workflow run, not the repository. The concurrency
+  # group of the workflow is `mutation-<event>-<ref>`, so manual runs on two branches are different groups and can overlap,
+  # each with its own shard, and so can a tag and a manual run; this repository's jobs share one runner (the cla-ci label), so each of them waits for it, and the
+  # `static` and `coverage` of a pull request wait behind the shards. Stopping the older run would throw away hours of work,
+  # so the overlap is accepted and not prevented. It is listed in docs/ci-runners.md (Known unknowns and risks) and in the
+  # Open line of E20-S04.
+  #
+  # Every shard has its own incremental file, restored from a cache whose key starts with the shard name and a hash of
+  # everything that makes an old result untrustworthy (the lockfile, Node, the Stryker config, the Vitest configs, the tsconfig
+  # files); `restore-keys` is that same prefix, so a change to any of those files starts from a fresh run. The key ends with
+  # the run, so every run saves a new file and a cache key is never reserved twice (a cache key cannot be overwritten).
+  # The save step runs even when the run failed, timed out or was stopped, because a job that spent most of an hour on
+  # mutants must not throw that work away: `yarn mutate:shard` stops Stryker with SIGINT after MUTATE_BUDGET_MINUTES, Stryker
+  # writes the results of the mutants it finished into the incremental file on that signal (it does not otherwise write
+  # it before the end), and a run that is not --force continues from them. Snapshot and
+  # environment changes are not seen by Stryker, and no run is forced unless a person asks: after such a change, start a
+  # manual run with `force`. Each shard uploads its own report, also
+  # when its score is below the threshold. Mutation never runs in a git hook. `--logLevel debug` is never used: it crashes
+  # with Vitest 5 (Stryker issue 6272). No secret, no network beyond the package registry and, in the `decide` step, the
+  # GitHub API of this repository.
+  mutation:
+    name: mutation (${{ matrix.shard }})
+    # Only what the `decide` step and the checkout need: `actions: read` lists the runs and jobs of this repository (a job
+    # block replaces the workflow-level one, so contents: read is repeated), and nothing else. The other jobs do not get it.
+    permissions:
+      actions: read
+      contents: read
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    # 300 minutes, the one job that the runner guard lets run longer than the 60 minutes of every other (R4, docs/ci-runners.md).
+    # Every shard repeats Stryker's initial test run of the whole server suite, serially in one process
+    # (dryRunTimeoutMinutes of stryker.config.mjs: 240 minutes, the 15 338 tests of the biggest shard at the 930 ms per test
+    # that the Hetzner runner showed in the nightly run of 2026-11-23, which ran other jobs at the same time), and then needs
+    # the mutants (about 18 minutes for the slowest shard on the development machine): 50 more minutes at least. Stryker is
+    # stopped 10 minutes before the job (MUTATE_BUDGET_MINUTES below) so that the save and upload steps always get to run. A
+    # test keeps the three numbers in line.
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.shard != 'all' && format('["{0}"]', inputs.shard) || '["shared","shared-cla","config","http-a-d","http-e-o","http-p-r","http-s","http-rest","db","root-reporting-ports","domain-a-o","domain-rest","github-a-n","github-o","github-rest","evaluation-a-l","evaluation-rest","services-installation","services-a","services-b-d","services-co","services-e-q","services-r","services-s","services-other","jobs-adapter","evaluate-pr","job-handlers","sweep","scripts"]') }}
+    steps:
+      # Fails fast, before anything is downloaded, when the runner lacks what the job needs.
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+      # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
+      # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
+      # temp directory, which the runner cleans, not in the shared home directory or /tmp.
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # The decision needs the repository and Node and nothing that `yarn install` brings: it imports only Node and files of
+      # this repository (a test checks that), so it runs before Corepack and the install, and a skipped leg never pays for
+      # them. The token reaches it as an environment variable, as does the shard; it is never spliced into a command and
+      # the script never prints it. It exits 0 whatever happens (scripts/mutation-gate/skip-cli.ts): no output means "run".
+      - name: Decide whether this shard can be skipped (scheduled runs only)
+        id: decide
+        env:
+          STRYKER_SHARD: ${{ matrix.shard }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/mutation-gate/decide-skip.ts
+      - name: Enable Corepack
+        if: ${{ steps.decide.outputs.skip != 'true' }}
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" corepack@0.36.0
+          "$prefix/bin/corepack" enable --install-directory "$prefix/bin"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Restore the Yarn cache
+        if: ${{ steps.decide.outputs.skip != 'true' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - name: Install dependencies
+        if: ${{ steps.decide.outputs.skip != 'true' }}
+        run: yarn install --immutable
+      - name: Restore the Stryker incremental file
+        if: ${{ steps.decide.outputs.skip != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-incremental-${{ matrix.shard }}.json
+          key: stryker-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('yarn.lock', '.nvmrc', 'stryker.config.mjs', 'vitest.config.ts', 'vitest.projects.ts', 'vitest.stryker.config.ts', 'vitest.stryker-scripts.config.ts', 'tsconfig.base.json', 'tsconfig.server.json', 'tsconfig.scripts.json') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: stryker-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('yarn.lock', '.nvmrc', 'stryker.config.mjs', 'vitest.config.ts', 'vitest.projects.ts', 'vitest.stryker.config.ts', 'vitest.stryker-scripts.config.ts', 'tsconfig.base.json', 'tsconfig.server.json', 'tsconfig.scripts.json') }}-
+      # Stryker rethrows every error but "no such file" when it reads the incremental file, so a file that is cut short stops
+      # the run before its first mutant, every time. The check deletes such a file (scripts/mutation-gate/incremental-file.ts);
+      # the shard starts cold instead of failing at start-up.
+      - name: Check the restored Stryker incremental file
+        if: ${{ steps.decide.outputs.skip != 'true' }}
+        env:
+          STRYKER_SHARD: ${{ matrix.shard }}
+        run: yarn mutate:check-incremental
+      # The decision is made in an environment variable and read by the shell, so no expression is spliced into the command;
+      # the shard reaches the runner the same way (STRYKER_SHARD), and `yarn mutate:shard` checks it against the shard list.
+      - name: Mutation tests
+        if: ${{ steps.decide.outputs.skip != 'true' }}
+        env:
+          MUTATE_FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force == true }}
+          STRYKER_SHARD: ${{ matrix.shard }}
+          MUTATE_BUDGET_MINUTES: "290"
+        run: |
+          set -eu
+          if [ "$MUTATE_FORCE" = "true" ]; then
+            yarn mutate:shard --force
+          else
+            yarn mutate:shard
+          fi
+      # A run that is stopped twice (Stryker exits at once on a second signal) can leave half a file, and the save below would
+      # store it under the newest key, the one every later run restores. A file that cannot be read is deleted here, so nothing
+      # is saved and the next run restores the previous cache.
+      - name: Check the Stryker incremental file before the save
+        if: ${{ always() && steps.decide.outputs.skip != 'true' }}
+        env:
+          STRYKER_SHARD: ${{ matrix.shard }}
+        run: yarn mutate:check-incremental
+      # Also after a failed, stopped or timed-out run: the results of the mutants that did finish are what the next run
+      # continues from. A save that finds no file, or a key that exists, only warns.
+      - name: Save the Stryker incremental file
+        if: ${{ always() && steps.decide.outputs.skip != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-incremental-${{ matrix.shard }}.json
+          key: stryker-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('yarn.lock', '.nvmrc', 'stryker.config.mjs', 'vitest.config.ts', 'vitest.projects.ts', 'vitest.stryker.config.ts', 'vitest.stryker-scripts.config.ts', 'tsconfig.base.json', 'tsconfig.server.json', 'tsconfig.scripts.json') }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Upload the mutation report
+        if: ${{ always() && steps.decide.outputs.skip != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-${{ matrix.shard }}
+          path: reports/mutation/${{ matrix.shard }}/
+          retention-days: 7

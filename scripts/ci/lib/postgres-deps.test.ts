@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
+import { openAdmin } from './pg-database.ts';
 import { PORT_MAX, PORT_MIN } from './ports.ts';
 import { systemDeps } from './postgres-deps.ts';
 import { readText } from './test-support.ts';
@@ -20,5 +21,6 @@ test('the system dependencies are real: randomness, clock, sleep, a loopback por
   systemDeps.appendFile(file, 'A=1\n');
   systemDeps.appendFile(file, 'B=2\n');
   expect(readText(file)).toBe('A=1\nB=2\n');
+  expect(systemDeps.connect).toBe(openAdmin);
   fs.rmSync(path.dirname(file), { recursive: true });
 });

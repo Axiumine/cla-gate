@@ -55,17 +55,45 @@ export function repoText(file: string): string {
   return readText(path.join(ROOT, file));
 }
 
+// The three workflows of the stages (CONTRIBUTING.md, "Branches"): every pull request, every push to dev, every push to
+// testing. scripts/ci/ci-stages.test.ts pins which job is in which.
+const PR_WORKFLOW = '.github/workflows/ci.yml';
+export const INTEGRATION_WORKFLOW = '.github/workflows/integration.yml';
+export const CANDIDATE_WORKFLOW = '.github/workflows/candidate.yml';
+export const MUTATION_WORKFLOW = '.github/workflows/mutation.yml';
+/** The three stage workflows and the mutation gate, which belongs to no stage yet: every workflow whose jobs run the checks of the repository. */
+export const CI_WORKFLOWS: readonly string[] = [
+  PR_WORKFLOW,
+  INTEGRATION_WORKFLOW,
+  CANDIDATE_WORKFLOW,
+  MUTATION_WORKFLOW,
+];
+
 /** `workflow` without its `qodana` job: the text from the job's key to the next job's key, or to the end of the file. */
 export function withoutQodanaJob(workflow: string): string {
   return workflow.replace(/\n {2}qodana:\n[\s\S]*?(?=\n {2}[\w-]+:\n|$)/, '');
 }
 
 /**
- * The text of ci.yml without the `qodana` job (E20-S08). That job is the one job that may use a secret: it runs on a
- * GitHub-hosted machine. What is left runs on the shared self-hosted runners, where no secret may appear.
+ * The one secret that reaches the shared runners: the URL of the CI role on the LAN server, in the env of two steps of
+ * `postgres`, of `postgres-parity` and of `server-soak` (docs/ci-runners.md, The LAN PostgreSQL server).
+ * scripts/ci/ci-postgres-job.test.ts pins exactly where it is.
+ */
+const LAN_SECRET_LINE = /\n {10}(?:CI_)?DATABASE_URL: \$\{\{ secrets\.CI_DATABASE_URL }}(?=\n|$)/g;
+const LAN_JOB = /\n {2}(?:postgres|postgres-parity|server-soak):\n[\s\S]*?(?=\n {2}[\w-]+:\n|$)/g;
+
+/** `workflow` without the lines that hand the LAN secret to a step, in the jobs that may hold it and nowhere else. */
+export function withoutLanSecret(workflow: string): string {
+  return workflow.replace(LAN_JOB, (job) => job.replace(LAN_SECRET_LINE, ''));
+}
+
+/**
+ * The text of the CI workflows without the `qodana` job (E20-S08), which holds a secret and runs on a GitHub-hosted
+ * machine, and without the two lines of the LAN secret. What is left is everything that runs on the shared self-hosted
+ * runners, where no other secret may appear.
  */
 export function ciTextOnSharedRunners(): string {
-  return withoutQodanaJob(repoText('.github/workflows/ci.yml'));
+  return CI_WORKFLOWS.map((file) => withoutLanSecret(withoutQodanaJob(repoText(file)))).join('\n');
 }
 
 /**
@@ -130,8 +158,12 @@ export function workflows() {
   return names.map((name) => ({ name, ...workflowSchema.parse(repoYaml(`.github/workflows/${name}`)) }));
 }
 
-/** The job `id` of ci.yml (a zod error when there is none). */
+/** The jobs of the CI workflows as `[id, job]`, in the order of `CI_WORKFLOWS` and of each file. */
+export function ciJobs() {
+  return CI_WORKFLOWS.flatMap((file) => Object.entries(workflowSchema.parse(repoYaml(file)).jobs));
+}
+
+/** The job `id` of the CI workflows (a zod error when there is none). */
 export function ciJob(id: string) {
-  const jobs = new Map(Object.entries(workflowSchema.parse(repoYaml('.github/workflows/ci.yml')).jobs));
-  return jobSchema.parse(jobs.get(id));
+  return jobSchema.parse(new Map(ciJobs()).get(id));
 }

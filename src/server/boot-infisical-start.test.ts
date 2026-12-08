@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { openPgliteDatabase } from './adapters/db/pglite.ts';
+import { freshPgliteDatabase } from './adapters/db/test-support.ts';
 import { boot } from './boot.ts';
 import { captureLogs, FakeProcess, freePort, startFakeJobQueue, UNREACHABLE_DATABASE_URL } from './test-support.ts';
 
@@ -51,7 +51,7 @@ async function bootWith(env: Record<string, string>, fetchImpl: typeof fetch) {
   const logs = captureLogs();
   const errors: string[] = [];
   const signals = new FakeProcess();
-  const createDb = vi.fn(() => openPgliteDatabase());
+  const createDb = vi.fn(() => freshPgliteDatabase());
   const server = await boot({
     env: { HOST: '127.0.0.1', PORT: String(await freePort()), LOG_LEVEL: 'trace', ...env },
     signals,

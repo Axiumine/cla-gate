@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { expression, findOnPath } from '../ci/lib/test-support.ts';
 import { checkWorkflow } from '../ci/lib/workflow-guard.ts';
 import { compareNames } from '../code-caps/types.ts';
-import { activeLines, repoText, workflows } from '../semgrep-rules/test-support.ts';
+import { activeLines, ciJobs, repoText, workflows } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
 
 // CodeQL code scanning (.github/workflows/codeql.yml): the matrix job `analyze`, which holds the one write token of the
@@ -54,7 +54,6 @@ const workflowSchema = z.strictObject({
   on: z.strictObject({
     pull_request: z.null(),
     push: z.strictObject({ branches: z.array(z.string()) }),
-    schedule: z.array(z.strictObject({ cron: z.string() })),
     workflow_dispatch: z.null(),
   }),
   permissions: z.record(z.string(), z.string()),
@@ -64,12 +63,7 @@ const workflowSchema = z.strictObject({
 
 const workflow = workflowSchema.parse(yamlOf(CODEQL_FILE));
 const { analyze, codeql } = workflow.jobs;
-const ciWorkflow = z
-  .object({
-    concurrency: z.object({ group: z.string() }),
-    jobs: z.record(z.string(), z.object({ name: z.string().optional() })),
-  })
-  .parse(yamlOf(CI_FILE));
+const ciWorkflow = z.object({ concurrency: z.object({ group: z.string() }) }).parse(yamlOf(CI_FILE));
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
 const ACTIONS = ['actions/checkout', 'github/codeql-action/init', 'github/codeql-action/analyze'];
@@ -83,23 +77,16 @@ function step(name: string) {
   return found;
 }
 
-test('the workflow runs on pull requests, pushes to main, a weekly schedule and by hand, and on nothing else', () => {
+test('the workflow runs on pull requests, pushes to dev and main and by hand, and on nothing else', () => {
   expect(workflow.name).toBe('CodeQL');
-  expect(workflow.on.push.branches).toEqual(['main']);
-  expect(workflow.on.schedule).toHaveLength(1);
-  expect(workflow.on.schedule[0]?.cron).toMatch(/^\d{1,2} \d{1,2} \* \* [0-6]$/);
+  expect(workflow.on.push.branches).toEqual(['dev', 'main']);
 });
 
 test('the required check always runs: no trigger carries a filter, so every pull request gets the check', () => {
   // pull_request and workflow_dispatch are bare keys (the schema above makes them null), so no branch, tag or type filter.
   expect(active).not.toMatch(/^(?:paths|paths-ignore|branches-ignore|tags|tags-ignore|types):/m);
   expect(active).not.toMatch(/pull_request_target|workflow_run/);
-  expect(Object.keys(workflow.on).sort(compareNames)).toEqual([
-    'pull_request',
-    'push',
-    'schedule',
-    'workflow_dispatch',
-  ]);
+  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['pull_request', 'push', 'workflow_dispatch']);
 });
 
 test('the workflow asks for contents: read, only the analyze job adds security-events: write, nothing uses a secret', () => {
@@ -132,10 +119,10 @@ test('the permission is allowed by the file name alone: the same text as ci.yml 
   ]);
 });
 
-test('the jobs are analyze (one per language) and codeql, and no name is a job name of ci.yml', () => {
+test('the jobs are analyze (one per language) and codeql, and no name is a job name of a stage workflow', () => {
   expect(analyze.name).toBe(`analyze (${LANGUAGE})`);
   expect(codeql.name).toBe('codeql');
-  const taken = Object.entries(ciWorkflow.jobs).flatMap(([id, job]) => [id, job.name ?? id]);
+  const taken = ciJobs().flatMap(([id, job]) => [id, job.name]);
   expect(taken).not.toContain('codeql');
   expect(taken).not.toContain('analyze');
   expect(taken.filter((name) => name.startsWith('analyze'))).toEqual([]);

@@ -3,17 +3,23 @@
 import { expect, test } from 'vitest';
 import { z } from 'zod';
 import { expression, readText } from '../ci/lib/test-support.ts';
-import { ciJob, ciTextOnSharedRunners, repoText, workflows } from '../semgrep-rules/test-support.ts';
+import {
+  CI_WORKFLOWS,
+  ciJob,
+  ciJobs,
+  ciTextOnSharedRunners,
+  MUTATION_WORKFLOW,
+  repoText,
+} from '../semgrep-rules/test-support.ts';
 import { ALWAYS_GATE, GATE } from './test-support.ts';
 
-// E20-S04, "skip when nothing changed": the `mutation` job runs on a manual run and a v* tag push, not on the weekly
-// schedule. A scheduled leg of a shard that already passed on this commit would skip itself. This file pins how the job is wired: when it
-// runs, what it may read, the `decide` step, and the gate on every step after it, computed from the parsed YAML so that a
+// E20-S04, "skip when nothing changed": a scheduled leg of the `mutation` job whose shard already passed on this
+// commit would skip itself; no workflow has a schedule, so the skip is dormant and every leg runs. This file pins how the job is wired: when it runs, what it may read, the `decide` step, and the gate on every step after it, computed from the parsed YAML so that a
 // step added later without the gate fails here. The decision itself is tested in skip-decision.test.ts, skip-failures.test.ts
 // and skip-cli.test.ts.
 
 const job = ciJob('mutation');
-const ciText = repoText('.github/workflows/ci.yml');
+const ciText = repoText(MUTATION_WORKFLOW);
 const names = job.steps.map((each) => each.name);
 const DECIDE = 'Decide whether this shard can be skipped (scheduled runs only)';
 const NODE = 'Set up Node.js (version from .nvmrc)';
@@ -21,24 +27,19 @@ const decideIndex = names.indexOf(DECIDE);
 const decide = job.steps.at(decideIndex);
 const later = job.steps.slice(decideIndex + 1);
 
-test('the job runs for a manual run and a pushed v* tag, never for the weekly schedule, a pull request or a push to main', () => {
-  expect(job.if).toBe(
-    expression(
-      "github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))",
-    ),
-  );
-  expect(job.if).not.toContain('schedule');
-  // The leaks job runs for the same two events and for the weekly schedule too.
-  expect(ciJob('leaks').if).toBe(String(job.if).replace('${{ ', "${{ github.event_name == 'schedule' || "));
-  expect(String(job.if)).not.toContain('pull_request');
+test('the job has no condition of its own: it runs with every run of its workflow, which a tag or a person starts', () => {
+  expect(job.if).toBeUndefined();
+  expect(job.needs).toBeUndefined();
+  const triggers = ciText.slice(ciText.indexOf('\non:\n'), ciText.indexOf('\npermissions:\n'));
+  expect(triggers).not.toMatch(/^ {2}(schedule|pull_request):/m);
+  expect(triggers).not.toMatch(/^ *branches(-ignore)?:/m);
 });
 
 test('the job may read the Actions API and the contents of its repository and nothing else, and no other job may read the Actions API', () => {
   expect(job.permissions).toEqual({ actions: 'read', contents: 'read' });
   expect(ciText).toMatch(/^permissions:\n {2}contents: read\n/m);
-  const ci = workflows().find((file) => file.name === 'ci.yml');
-  const others = Object.entries(ci?.jobs ?? {}).filter(([id]) => id !== 'mutation');
-  expect(others.length).toBeGreaterThan(5);
+  const others = ciJobs().filter(([id]) => id !== 'mutation');
+  expect(others.length).toBeGreaterThan(10);
   for (const [id, other] of others) {
     expect(JSON.stringify(other.permissions ?? {}), id).not.toContain('actions');
   }
@@ -73,10 +74,14 @@ test('the decide step gets the shard and the job token as environment variables,
   expect(decide?.env).toEqual({ STRYKER_SHARD: expression('matrix.shard'), GITHUB_TOKEN: expression('github.token') });
   expect(decide?.run).not.toContain('${{');
   expect(decide?.run).not.toMatch(/token|TOKEN/);
-  // The one place on the shared runners that names the token, and the one use of the expression in the file (rule: no
-  // secrets on the shared runners; this token is read only, expires with the run and the job never runs for a pull request).
+  // The one place on the shared runners that names the token, and the one use of the expression in the CI workflows (rule:
+  // no secrets on the shared runners; this token is read only, expires with the run and the job never runs for a pull request).
   expect(ciTextOnSharedRunners().split('GITHUB_TOKEN')).toHaveLength(2);
-  expect(ciText.split(expression('github.token'))).toHaveLength(2);
+  expect(
+    CI_WORKFLOWS.map((file) => repoText(file))
+      .join('\n')
+      .split(expression('github.token')),
+  ).toHaveLength(2);
 });
 
 test('every step after decide carries the gate, and the steps that must also run after a failure carry it with always()', () => {
@@ -108,7 +113,7 @@ test('the decide script and the package script are one and the same command', ()
 
 test('no document, comment or test still says that the mutation job runs on a push to main', () => {
   const files = [
-    '.github/workflows/ci.yml',
+    ...CI_WORKFLOWS,
     'CHANGELOG.md',
     'docs/ci-runners.md',
     'docs/development.md',

@@ -62,21 +62,37 @@ function withoutFinalLineBreak(text: string): string {
   return text.endsWith('\n') ? text.slice(0, -1) : text;
 }
 
-/** @returns the text of the file, or the rule that says why it cannot be used (never a piece of the content). */
-function readSecretFile(file: string): { readonly text: string } | { readonly rule: string } {
+/**
+ * The text of an open file, or the rule that says why it cannot be used. The size and the kind are asked of the descriptor, and the
+ * content is read from it, so what was checked is the very file that is read, whatever happens to the path in between.
+ */
+function readOpenFile(file: string, descriptor: number): { readonly text: string } | { readonly rule: string } {
   const tooLarge = { rule: 'file is larger than 64 KiB' };
+  const stats = fs.fstatSync(descriptor);
+  if (!stats.isFile()) {
+    return { rule: `cannot read ${printable(file)} (${stats.isDirectory() ? 'EISDIR' : 'ENOTSUP'})` };
+  }
+  if (stats.size > maxBytes()) {
+    return tooLarge;
+  }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- a descriptor, not a path: the file opened and checked above
+  const content = fs.readFileSync(descriptor);
+  return content.length > maxBytes() ? tooLarge : { text: withoutFinalLineBreak(content.toString('utf8')) };
+}
+
+/**
+ * @returns the text of the file, or the rule that says why it cannot be used (never a piece of the content). `O_NONBLOCK` keeps the
+ * open of a named pipe from waiting for a writer; the pipe is then refused as no regular file. The descriptor is closed on every path.
+ */
+function readSecretFile(file: string): { readonly text: string } | { readonly rule: string } {
   try {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- the operator's own N_FILE setting, read once at start-up
-    const stats = fs.statSync(file);
-    if (!stats.isFile()) {
-      return { rule: `cannot read ${printable(file)} (${stats.isDirectory() ? 'EISDIR' : 'ENOTSUP'})` };
+    const descriptor = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    try {
+      return readOpenFile(file, descriptor);
+    } finally {
+      fs.closeSync(descriptor);
     }
-    if (stats.size > maxBytes()) {
-      return tooLarge;
-    }
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- the operator's own N_FILE setting, read once at start-up
-    const content = fs.readFileSync(file);
-    return content.length > maxBytes() ? tooLarge : { text: withoutFinalLineBreak(content.toString('utf8')) };
   } catch (error) {
     return { rule: `cannot read ${printable(file)} (${systemCode(error)})` };
   }

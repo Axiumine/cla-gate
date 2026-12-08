@@ -8,10 +8,10 @@ import { z } from 'zod';
 import { expression, findOnPath, readText, writeExecutable } from '../ci/lib/test-support.ts';
 import { tempDir } from '../code-caps/test-support.ts';
 import { compareNames } from '../code-caps/types.ts';
-import { ciJob, ciTextOnSharedRunners } from '../semgrep-rules/test-support.ts';
+import { CANDIDATE_WORKFLOW, ciJob, ciTextOnSharedRunners } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
 
-// E20-S07: the `leaks` job of .github/workflows/ci.yml. Its place in the runner policy (docs/ci-runners.md), the events it
+// E20-S07: the `leaks` job of .github/workflows/candidate.yml. Its place in the runner policy (docs/ci-runners.md), the events it
 // runs for and the order of its steps are pinned here; the two steps with shell logic run for real in bash against stubs.
 
 const job = ciJob('leaks');
@@ -31,50 +31,26 @@ function step(name: string) {
 
 const workflow = z
   .object({
-    on: z.object({
-      pull_request: z.unknown(),
-      push: z.object({ branches: z.array(z.string()), tags: z.array(z.string()) }),
-      schedule: z.array(z.object({ cron: z.string() })),
-      workflow_dispatch: z.unknown(),
-    }),
+    on: z.record(z.string(), z.unknown()),
     jobs: z.object({ leaks: z.record(z.string(), z.unknown()) }),
   })
-  .parse(yamlOf('.github/workflows/ci.yml'));
+  .parse(yamlOf(CANDIDATE_WORKFLOW));
 
-test('the job is named leaks, waits for coverage, runs on the shared self-hosted runners and may take an hour (E18-S12: four screen scenarios of about 5 to 10 minutes each)', () => {
+test('the job is named leaks, waits for no job, runs on the shared self-hosted runners and may take an hour (E18-S12: four screen scenarios of about 5 to 10 minutes each)', () => {
   expect(job.name).toBe('leaks');
-  expect(job.needs).toBe('coverage');
+  expect(job.needs).toBeUndefined();
   expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'cla-ci']);
   expect(job['timeout-minutes']).toBe(60);
 });
 
-test('the workflow also runs for release candidate tags (v*), next to main, the weekly schedule and a manual run', () => {
-  expect(workflow.on.push).toEqual({ branches: ['main'], tags: ['v*'] });
-  expect(workflow.on.schedule).toEqual([{ cron: '17 3 * * 0' }]);
-  expect(workflow.on.workflow_dispatch).toBeDefined();
-  expect(workflow.on.pull_request).toBeNull();
-});
-
-test('the job runs only for the weekly schedule, a manual run and a pushed v* tag, never for a pull request or a branch push', () => {
-  expect(job.if).toBe(
-    expression(
-      "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))",
-    ),
-  );
-  const events = [...String(job.if).matchAll(/github\.event_name == '(\w+)'/g)].map((match) => match[1]);
-  expect(events).toEqual(['schedule', 'workflow_dispatch', 'push']);
-  expect(String(job.if)).not.toContain('pull_request');
+test('the job runs on every push to testing and by hand, with no condition, so it can be a required check of main', () => {
+  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['push', 'workflow_dispatch']);
+  expect(workflow.on['push']).toEqual({ branches: ['testing'] });
+  expect(job.if).toBeUndefined();
 });
 
 test('the job has no container, no services, no permissions of its own, no environment and no secret, so rule R7 is met', () => {
-  expect(Object.keys(workflow.jobs.leaks).sort(compareNames)).toEqual([
-    'if',
-    'name',
-    'needs',
-    'runs-on',
-    'steps',
-    'timeout-minutes',
-  ]);
+  expect(Object.keys(workflow.jobs.leaks).sort(compareNames)).toEqual(['name', 'runs-on', 'steps', 'timeout-minutes']);
   expect(job.steps.filter((each) => each['continue-on-error'] !== undefined)).toEqual([]);
   expect(JSON.stringify(job)).not.toMatch(/docker|secrets\./);
   // The qodana job (E20-S08) holds a secret and runs on a GitHub-hosted machine: it is not part of this check.
@@ -86,6 +62,7 @@ test('the steps are the standard setup, one browser, the build, the control, the
     'Preflight (runner capabilities)',
     'Keep tool state in the runner temp directory',
     'Check out the repository',
+    'Require the stage branch',
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Restore the Yarn cache',

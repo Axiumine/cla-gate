@@ -4,7 +4,7 @@
 // E19-S08: what the smoke test reads out of the page the container serves at `/`. Two questions only: is any script written
 // into the page itself (the content security policy forbids it, so one would not run), and which files of `/assets/` does it load.
 
-const SCRIPT_TAG = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+const SCRIPT_TAG = /<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi;
 const SRC_ATTRIBUTE = /\bsrc\s*=/i;
 const HANDLER_ATTRIBUTE = /\s(on[a-z]+)\s*=/gi;
 const REFERENCE = /\b(?:src|href)\s*=\s*["']([^"']+)["']/gi;

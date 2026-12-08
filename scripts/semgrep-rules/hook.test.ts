@@ -9,7 +9,7 @@ import { exists, findOnPath, readText, symlink, writeExecutable } from '../ci/li
 import { git, makeRepo, tempDir } from '../code-caps/test-support.ts';
 import { ROOT, repoText } from './test-support.ts';
 
-// E20-S01: runs the real pre-push pipeline of lefthook.yml with real Lefthook and real git, and a stub `yarn` that
+// E20-S01: runs the real push gate (the `gate` hook) of lefthook.yml with real Lefthook and real git, and a stub `yarn` that
 // only records its arguments. The PATH holds the stub, git and sh, so Semgrep is on it only when the test puts it there.
 
 const LEFTHOOK = path.join(ROOT, 'node_modules/lefthook/bin/index.js');
@@ -33,20 +33,20 @@ function setup(withSemgrep: boolean) {
   return { repo, bin, calls };
 }
 
-function prePush(repo: string, bin: string, exclude = '') {
+function pushGate(repo: string, bin: string, exclude = '') {
   const env = { PATH: bin, HOME: repo, GIT_CONFIG_GLOBAL: os.devNull, LEFTHOOK_EXCLUDE: exclude };
-  return spawnSync(process.execPath, [LEFTHOOK, 'run', 'pre-push'], { cwd: repo, env, encoding: 'utf8' });
+  return spawnSync(process.execPath, [LEFTHOOK, 'run', 'gate'], { cwd: repo, env, encoding: 'utf8' });
 }
 
-test('with Semgrep on the PATH the pre-push hook runs yarn semgrep', () => {
+test('with Semgrep on the PATH the push gate runs yarn semgrep', () => {
   const { repo, bin, calls } = setup(true);
-  expect(prePush(repo, bin).status).toBe(0);
+  expect(pushGate(repo, bin).status).toBe(0);
   expect(readText(calls).split('\n')).toContain('semgrep');
 });
 
 test('without Semgrep on the PATH the hook skips that job and still runs the other checks', () => {
   const { repo, bin, calls } = setup(false);
-  const result = prePush(repo, bin);
+  const result = pushGate(repo, bin);
   expect(result.status).toBe(0);
   expect(result.stdout).toContain('semgrep (skip) by condition');
   expect(readText(calls).split('\n')).not.toContain('semgrep');
@@ -55,7 +55,7 @@ test('without Semgrep on the PATH the hook skips that job and still runs the oth
 
 test('LEFTHOOK_EXCLUDE=trivy,semgrep, the sanctioned offline exception, leaves the job out by its name', () => {
   const { repo, bin, calls } = setup(true);
-  expect(prePush(repo, bin, 'trivy,semgrep').status).toBe(0);
+  expect(pushGate(repo, bin, 'trivy,semgrep').status).toBe(0);
   expect(readText(calls).split('\n')).not.toContain('semgrep');
   expect(exists(calls)).toBe(true);
 });
@@ -63,5 +63,5 @@ test('LEFTHOOK_EXCLUDE=trivy,semgrep, the sanctioned offline exception, leaves t
 test('a finding makes the hook fail: yarn semgrep exiting non-zero stops the push', () => {
   const { repo, bin } = setup(true);
   writeExecutable(path.join(bin, 'yarn'), '#!/bin/sh\n[ "$1" = semgrep ] && exit 1\nexit 0\n');
-  expect(prePush(repo, bin).status).not.toBe(0);
+  expect(pushGate(repo, bin).status).not.toBe(0);
 });

@@ -4,12 +4,9 @@ import { type Kysely, type KyselyPlugin, type PluginTransformQueryArgs, sql } fr
 import { type Mock, vi } from 'vitest';
 import { z } from 'zod';
 import { parseGithubId } from '../../../shared/github-id.ts';
-import { loadMigrationFiles } from '../../adapters/db/migration-files.ts';
-import { migrate } from '../../adapters/db/migrator.ts';
-import { openPgliteDatabase } from '../../adapters/db/pglite.ts';
 import type { Database } from '../../adapters/db/schema.ts';
 import {
-  MIGRATIONS_DIRECTORY,
+  migratedPgliteDatabase,
   migratedRuntimeDatabase,
   migratedTestDatabase,
   seedTenant,
@@ -262,8 +259,7 @@ interface WorldOptions {
 
 /** A migrated PGlite that belongs to the world that asks for it. */
 async function ownDatabase(): Promise<{ db: Kysely<Database> }> {
-  const db = await openPgliteDatabase();
-  await migrate(db, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const db = await migratedPgliteDatabase();
   return { db };
 }
 

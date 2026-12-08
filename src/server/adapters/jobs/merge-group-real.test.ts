@@ -22,12 +22,7 @@ import { createWebhookDeliveries } from '../../services/webhook-deliveries.ts';
 import { markDeliveryProcessed } from '../../services/webhook-delivery-rows.ts';
 import { createPgDatabase } from '../db/pg.ts';
 import type { Database } from '../db/schema.ts';
-import {
-  migratedRuntimeDatabase,
-  realPostgresRolesOnly,
-  requireTestDatabaseUrl,
-  seedTenant,
-} from '../db/test-support.ts';
+import { migratedRuntimeDatabase, realPostgresOnly, requireTestDatabaseUrl, seedTenant } from '../db/test-support.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { startJobQueue } from './runtime.ts';
 
@@ -177,7 +172,7 @@ async function outcome(owner: Kysely<Database>) {
   return { rows, jobs, unprocessed };
 }
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'two concurrent checks_requested deliveries for one head SHA leave one evaluation row and one Check Run',
   async () => {
     const { owner, db } = await tenant();
@@ -207,7 +202,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a second delivery that arrives while the first job runs waits behind it, and its run updates the Check Run of the first',
   async () => {
     const { owner, db } = await tenant();
@@ -241,7 +236,7 @@ realPostgresRolesOnly(
   },
 );
 
-realPostgresRolesOnly(
+realPostgresOnly(
   'a group taken down before its job ran is never evaluated: the tombstone ends the job and no Check Run is written',
   async () => {
     const { owner, db } = await tenant();

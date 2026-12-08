@@ -2,15 +2,10 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { randomBytes } from 'node:crypto';
 import process from 'node:process';
-import pg from 'pg';
 import type { TestProject } from 'vitest/node';
-import {
-  ALLOW_APP_DATABASE,
-  APP_DATABASE_QUERY,
-  type Inspection,
-  refusalFor,
-  testDatabaseUrl,
-} from './test-database-guard/test-support.ts';
+import { type Admin, openAdmin, pause } from '../../../../scripts/ci/lib/pg-database.ts';
+import { createRunDatabase, removeRunDatabase } from './run-database/test-support.ts';
+import { ALLOW_APP_DATABASE, refuseAppDatabase, testDatabaseUrl } from './test-database-guard/test-support.ts';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -23,37 +18,44 @@ declare module 'vitest' {
 export type SetupEnv = Readonly<Record<string, string | undefined>>;
 export type SetupProject = Pick<TestProject, 'provide'>;
 
+const randomHex = (): string => randomBytes(6).toString('hex');
+
+/** Runs `work` on a connection of its own to the database `url` names, closed afterwards whether the work failed or not. */
+async function withAdmin<T>(url: string, work: (admin: Admin) => Promise<T>): Promise<T> {
+  const admin = await openAdmin(url);
+  try {
+    return await work(admin);
+  } finally {
+    await admin.end();
+  }
+}
+
 /**
  * The setup behind {@link setup}, with the environment and the project passed in so that a test can run it against a server
- * of its own. Without `DATABASE_URL` there is nothing to prepare and the tests use PGlite. With it, the setup connects to the
+ * of its own, and the random part of the name so that it can tell its databases from those of other runs on that server. Without `DATABASE_URL` there is nothing to prepare and the tests use PGlite. With it, the setup connects to the
  * database the URL names, refuses to go on when that database holds `schema_migrations` (unless `CLA_TEST_ALLOW_APP_DATABASE`
- * is `1`, E19-S10), and otherwise creates `cla_test_<random>`. The named database is only read, never written.
+ * is `1`, E19-S10), and otherwise creates `cla_test_<random>` (`cla_ci_<time>_<random>` in a CI run on a shared server). The
+ * named database is only read, never written. No connection is held while the tests run: a shared server may close an idle one.
  */
 export async function setupTestDatabase(
   project: SetupProject,
   env: SetupEnv,
+  random: () => string = randomHex,
 ): Promise<(() => Promise<void>) | undefined> {
-  const { DATABASE_URL: url = '', [ALLOW_APP_DATABASE]: allowed } = env;
+  const { DATABASE_URL: url = '' } = env;
   if (url === '') {
     project.provide('testDatabaseUrl', undefined);
     return undefined;
   }
-  const name = `cla_test_${randomBytes(6).toString('hex')}`;
-  const admin = new pg.Client({ connectionString: url });
-  await admin.connect();
-  const { rows } = await admin.query<Inspection>(APP_DATABASE_QUERY);
-  // A select without a table always answers one row; should it ever not, the run is refused rather than let through.
-  const refusal = refusalFor(rows.at(0) ?? { name: '', holds_migrations: true }, allowed);
-  if (refusal !== undefined) {
-    await admin.end();
-    throw new Error(refusal);
-  }
-  await admin.query(`create database ${admin.escapeIdentifier(name)}`);
+  const hex = random();
+  // The database of the run is made only when the named one is no application database.
+  const name = await withAdmin(url, async (admin) => {
+    const { [ALLOW_APP_DATABASE]: allowed } = env;
+    await refuseAppDatabase(admin, allowed);
+    return createRunDatabase(admin, env, hex, pause);
+  });
   project.provide('testDatabaseUrl', testDatabaseUrl(url, name));
-  return async () => {
-    await admin.query(`drop database if exists ${admin.escapeIdentifier(name)} with (force)`);
-    await admin.end();
-  };
+  return () => withAdmin(url, (admin) => removeRunDatabase(admin, name, env, pause));
 }
 
 /**
@@ -61,7 +63,7 @@ export async function setupTestDatabase(
  *
  * With `DATABASE_URL` set, the suite runs against that Postgres server, but never inside the database it names: this
  * creates a dedicated `cla_test_<random>` database (the user needs CREATEDB), hands its URL to the tests through
- * `inject('testDatabaseUrl')`, and drops it afterwards. A database that already holds `schema_migrations` is refused
+ * `inject('testDatabaseUrl')`, and drops it afterwards, with the databases of the workers (CLA_PG_PER_WORKER=1). A database that already holds `schema_migrations` is refused
  * (E19-S10). Without `DATABASE_URL` the tests use in-memory PGlite.
  */
 export default function setup(project: TestProject): Promise<(() => Promise<void>) | undefined> {

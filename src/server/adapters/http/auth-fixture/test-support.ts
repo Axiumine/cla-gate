@@ -6,12 +6,9 @@ import type { Kysely } from 'kysely';
 import { AUTH_ENV, TEST_SESSION_SECRET } from '../../../config/auth-fixture/test-support.ts';
 import { FakeClock } from '../../../services/test-support.ts';
 import { type LogCapture, PUBLIC_ROUTE, type TestAppOptions, testApp, testConfig } from '../../../test-support.ts';
-import { loadMigrationFiles } from '../../db/migration-files.ts';
-import { migrate } from '../../db/migrator.ts';
-import { openPgliteDatabase } from '../../db/pglite.ts';
 import type { Database } from '../../db/schema.ts';
 import { createSessionStore, type SessionStore } from '../../db/sessions.ts';
-import { MIGRATIONS_DIRECTORY } from '../../db/test-support.ts';
+import { migratedPgliteDatabase } from '../../db/test-support.ts';
 import { requireAuth } from '../auth-request.ts';
 import { setSessionCookie } from '../session-cookie.ts';
 
@@ -143,8 +140,7 @@ export async function authWorld(
     | 'enqueuer'
   > = {},
 ): Promise<AuthWorld> {
-  const base = await openPgliteDatabase();
-  await migrate(base, await loadMigrationFiles(MIGRATIONS_DIRECTORY));
+  const base = await migratedPgliteDatabase();
   const queries: string[] = [];
   const db = base.withPlugin({
     transformQuery: ({ node }) => {

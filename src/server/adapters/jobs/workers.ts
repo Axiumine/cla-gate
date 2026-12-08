@@ -5,6 +5,7 @@ import type { SweepInterval } from '../../domain/sweep.ts';
 import { type DeadLetterPorts, deadLetterRegistry } from '../../services/dead-letter/dead-letter-registry.ts';
 import { runDeadLetter } from '../../services/dead-letter/dead-letter-run.ts';
 import { type JobRunDeps, type JobVerdict, runJob } from '../../services/job-run.ts';
+import { joinAll } from '../../services/join-all.ts';
 import type { StopOutcome } from '../../services/ports/jobs.ts';
 import type { Boss, WorkerJob, WorkerOptions, WorkerResult } from './boss.ts';
 import { PgBossEnqueuer } from './enqueuer.ts';
@@ -125,7 +126,7 @@ export class Workers {
   async #settle(jobs: readonly WorkerJob[], run: (job: WorkerJob) => Promise<JobVerdict>): Promise<WorkerResult[]> {
     this.#running += 1;
     try {
-      return await Promise.all(jobs.map(async (job) => ({ id: job.id, ...(await run(job)) })));
+      return await joinAll(jobs.map(async (job) => ({ id: job.id, ...(await run(job)) })));
     } catch (error) {
       if (this.#stopping && jobs.some((job) => job.signal.aborted)) {
         this.#abortedAtStop += 1;

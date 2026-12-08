@@ -44,12 +44,24 @@ class PgliteDialect implements Dialect {
   }
 }
 
-/** A fresh in-memory Postgres 18, ready for queries. `destroy()` on the returned Kysely closes it. */
-export async function openPgliteDatabase(): Promise<Kysely<Database>> {
-  const client = new PGlite({ parsers: { [INT8_OID]: parseInt8 } });
+/**
+ * A PGlite that parses int8 as the node-postgres adapter does. Without `loadDataDir` it runs initdb, about half a second;
+ * with the archive of the data directory of another one (`dumpDataDir`) it starts as a copy of that, in a fraction of it.
+ */
+export function createPgliteClient(options: { readonly loadDataDir?: Blob } = {}): PGlite {
+  return new PGlite({ ...options, parsers: { [INT8_OID]: parseInt8 } });
+}
+
+/** The Kysely over `client`, ready for queries. `destroy()` on it closes the client. */
+export async function pgliteDatabase(client: PGlite): Promise<Kysely<Database>> {
   const db = new Kysely<Database>({ dialect: new PgliteDialect(client) });
   // Kysely starts its driver lazily and destroy() is a no-op before that, which would leak the WASM instance.
   // Stryker disable next-line StringLiteral: any statement starts the driver, the text of this one is not used for anything
   await sql`select 1`.execute(db);
   return db;
+}
+
+/** A fresh in-memory Postgres 18, ready for queries. `destroy()` on the returned Kysely closes it. */
+export function openPgliteDatabase(): Promise<Kysely<Database>> {
+  return pgliteDatabase(createPgliteClient());
 }

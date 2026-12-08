@@ -21,13 +21,14 @@ async function recorded(db: Kysely<Database>): Promise<string[]> {
   return rows.map((row) => row.name);
 }
 
-/** Advisory locks currently held on the migration key by any session. */
+/** Advisory locks currently held on the migration key by any session of this database. */
 async function heldLocks(db: Kysely<Database>): Promise<number> {
   const classid = Math.floor(MIGRATION_LOCK_KEY / 2 ** 32);
   const objid = MIGRATION_LOCK_KEY % 2 ** 32;
   const { rows } = await sql<{ n: number }>`
     select count(*)::int as n from pg_locks
-    where locktype = 'advisory' and classid = ${classid} and objid = ${objid}`.execute(db);
+    where locktype = 'advisory' and classid = ${classid} and objid = ${objid}
+      and database = (select oid from pg_database where datname = current_database())`.execute(db);
   return rows[0]?.n ?? -1;
 }
 

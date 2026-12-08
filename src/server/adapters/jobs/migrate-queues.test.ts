@@ -3,8 +3,7 @@
 import { sql } from 'kysely';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { UNREACHABLE_DATABASE_URL } from '../../test-support.ts';
-import { openPgliteDatabase } from '../db/pglite.ts';
-import { emptyTestDatabase, ensureRuntimeRole } from '../db/test-support.ts';
+import { emptyTestDatabase, ensureRuntimeRole, freshPgliteDatabase } from '../db/test-support.ts';
 import { migrateJobQueues } from './migrate-queues.ts';
 import { QueuePolicyError } from './queue-policy.ts';
 import {
@@ -29,7 +28,7 @@ const NO_WAIT = { intervalMs: 1, attempts: 2, sleep: () => Promise.resolve() };
  * database; without it a fresh PGlite, because on a real server the role is cluster-wide and other tests create it.
  */
 async function database(options: { readonly runtimeRole: boolean }) {
-  const db = options.runtimeRole ? (await emptyTestDatabase()).db : await openPgliteDatabase();
+  const db = options.runtimeRole ? (await emptyTestDatabase()).db : await freshPgliteDatabase();
   if (!options.runtimeRole) {
     onTestFinished(async () => {
       await db.destroy();
