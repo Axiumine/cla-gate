@@ -86,7 +86,7 @@ test.each([
 const REQUIRED = [
   { branch: 'dev', checks: ['static', 'coverage', 'codeql'], from: ['ci.yml', 'codeql.yml'] },
   { branch: 'testing', checks: ['postgres', 'e2e'], from: ['integration.yml'] },
-  { branch: 'main', checks: ['semgrep', 'trivy', 'qodana', 'leaks'], from: ['candidate.yml'] },
+  { branch: 'main', checks: ['semgrep', 'trivy', 'qodana', 'leaks', 'postgres-parity'], from: ['candidate.yml'] },
 ];
 
 test.each(REQUIRED)('every check that $branch requires is a job of its stage that cannot be skipped', (stage) => {
@@ -100,7 +100,8 @@ test('CLAUDE.md lists exactly those required checks, and no name is required twi
   expect(requiredJobNames(repoText('CLAUDE.md'))).toEqual(all);
 });
 
-test.each(['postgres-parity', 'server-soak'])('%s is required of no branch until it has proved stable', (job) => {
+// `postgres-parity` is required of `main` by the maintainer's decision of 2026-12-07, before it has proved stable.
+test.each(['server-soak', 'container', 'caddy'])('%s is required of no branch', (job) => {
   expect(requiredJobNames(repoText('CLAUDE.md'))).not.toContain(job);
 });
 
