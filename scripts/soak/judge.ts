@@ -48,6 +48,7 @@ export function theilSenSlope(values: readonly number[]): number {
 /**
  * Whether the series keeps growing.
  * @param samples one number per round, in order.
+ * @param criteria how many first rounds are warm-up and are dropped, and the growth per round that is still accepted.
  * @throws RangeError when fewer than {@link MIN_JUDGED} samples are left after the warm-up, so that a run that is too short
  * is an error and never a pass.
  */
