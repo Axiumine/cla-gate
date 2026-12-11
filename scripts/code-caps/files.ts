@@ -9,7 +9,7 @@ import { CapsError, compareNames, type Measure, printable } from './types.ts';
 const EXTENSIONS: ReadonlySet<string> = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 
 /** Never source of this repository, at any depth, whatever git says (tool state, vendored releases). */
-const TOOL_DIRS: ReadonlySet<string> = new Set(['.git', '.gitnexus', '.claude', '.idea', '.yarn', 'node_modules']);
+const TOOL_DIRS: ReadonlySet<string> = new Set(['.git', '.claude', '.idea', '.yarn', 'node_modules']);
 
 /** Build and report output. Skipped only when walking a plain directory: git already knows via .gitignore. */
 const OUTPUT_DIRS: ReadonlySet<string> = new Set([

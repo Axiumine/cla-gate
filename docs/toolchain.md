@@ -39,7 +39,6 @@ Everything is strict by default: 100% coverage, zero lint findings, 100% type co
 | CodeQL (`github/codeql-action`) | Wired (`.github/workflows/codeql.yml`, advanced setup); a required check since 2026-11-14 | CI: pull request, push to `dev` and `main`, manual run | Languages `actions` and `javascript-typescript`, build mode none, queries `security-extended`; the results go to code scanning. The required name is the aggregator job `codeql`, which fails closed. No licence, no secret. GitHub's default setup stays off. A ruleset with a code scanning rule (tool CodeQL, alerts `errors`, security alerts `high_or_higher`) blocks the merge on findings (commands: [`CONTRIBUTING.md`](../CONTRIBUTING.md), Maintainer commands) |
 | OpenSSF Scorecard (`ossf/scorecard-action`) | Wired (`.github/workflows/scorecard.yml`); informative, never required | Push to `main`, branch protection changes | Publishes to `api.scorecard.dev` (README badge); no SARIF upload and no personal access token, so Branch-Protection is scored from public data only |
 | Lefthook | Adopt | hooks | v2 `jobs:` syntax. Hooks installed from root `postinstall` (Yarn never runs `prepare`), skipped in CI and without `.git` (`scripts/dev/install-hooks.ts`) |
-| GitNexus | Adopt as dev tooling | dev | Not a gate. PolyForm Noncommercial licence, and it edits CLAUDE.md |
 
 ## Hook pipeline
 

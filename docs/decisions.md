@@ -143,7 +143,7 @@ As of 2026-11 the common options are ageing or limited:
 
 Resolved: self-hosted only (one platform instance and one GitHub App per server, built from the checkout, serving several orgs that are tenants keyed on their installation id, no hosted service offered, no published image), corporate CLA is not in the MVP (epic E21), hosting target and region are the operator's choice (the operator is the data controller).
 
-- AGPLv3 "only" or "or later"? `AGPL-3.0-only` is assumed. GitNexus (dev tooling) is PolyForm Noncommercial, which matters if this becomes a commercial product.
+- AGPLv3 "only" or "or later"? `AGPL-3.0-only` is assumed.
 - Does GitHub accept a fast-forward push to `testing` and to `main` of a commit whose required checks were green in a run of the branch before, under the branch protection and the CodeQL ruleset (asked 2026-12-06)? The answer comes with the first promotion; the fallback is a pull request that is rebased, which gives the branch new commit ids, and `CONTRIBUTING.md` (Branches) changes with the answer.
 - Is a Qodana licence and token available? Yes (answered 2026-11-02): an Ultimate Plus licence, a Qodana Cloud project and the secret `QODANA_TOKEN`. The `qodana` job runs on GitHub-hosted `ubuntu-24.04`, passed after the 13 findings of its first scan were fixed (a vulnerable `knip` 6.44.1, CVE-2026-120325, turned it red on `main` from 2026-11-10 until the bump to 6.45.1 on 2026-11-14), and was a check that is never required (epic E20, E20-S08) until the maintainer made it a required, fail-closed check on 2026-11-14 (Decisions, Qodana and CodeQL are hard gates).
 - Legal: e-signature validity (ESIGN, eIDAS) and GDPR retention choices need counsel; this repo contains no legal advice.

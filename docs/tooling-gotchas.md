@@ -62,10 +62,6 @@ Facts and traps about the tools this repository uses, verified while building it
 - **The editing tool rewrites escapes (E09).** On write it turns four-hex escapes of U+2028, U+2029, U+202A to U+202E, U+2066 to U+2069, U+200B, U+00A0, U+3000 and U+FFFD into the literal characters, which then fail review and the hostile-name tests. Write them as `\u{...}` or `String.fromCodePoint(...)`, and check the file with `grep -P '[\x{2028}\x{202a}-\x{202e}]'` after a write.
 - **The tenant registry is at the size cap (E22-S05).** `src/server/adapters/db/tenant-registry/test-support.ts` holds 489 of the 500 lines a file may have (`yarn caps`), so a new entry does not go in it: a topic of its own is a directory `tenant-registry-<topic>/test-support.ts` (`-operator`, `-public`, `-scope`, `-versions` and the others already are) that the registry imports, as E22-S02 and E22-S05 did.
 
-## GitNexus
-
-Dev tooling only, never a gate. `gitnexus analyze` writes `.gitnexus/` (self-ignoring) and appends a managed block to `CLAUDE.md` and `AGENTS.md` between `<!-- gitnexus:start -->` and `<!-- gitnexus:end -->` plus `.claude/skills/gitnexus-*`. Do not hand-edit inside the markers. Use `--skip-agents-md` or `--skip-skills` to keep this file untouched. Licence is PolyForm Noncommercial: it is a dev-time tool whose output we do not ship, but check it before relying on it for a commercial product.
-
 ## Open verifications without a story
 
 Facts that could not be verified when the toolchain was written and that no story in `docs/epics/` owns. Resolve each when the situation arises, then delete it from this list. The open verifications that a story owns are written as acceptance criteria in that story (pg-boss queue policy: E07-S02; the first `mutation` job run on the shared runners and its cache restore: E20-S13; the shared runners' host-side leftovers and the fork "Approve and run" prompt: E23-S11 and [`ci-runners.md`](ci-runners.md#known-unknowns-and-risks)). The legal question (ESIGN, eIDAS, GDPR retention) is in [`decisions.md`](decisions.md#open-questions).

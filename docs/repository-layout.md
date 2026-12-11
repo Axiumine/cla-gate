@@ -317,7 +317,7 @@ Items marked (planned) do not exist yet.
 ├── docs/operations/             the eight operator guides (E19-S09): install, reverse-proxy, upgrade, backup-restore, key-rotation, troubleshooting, uninstall, data-protection
 ├── docs/development/            test-database.md: running the tests against a PostgreSQL server and the test-database guard (E19-S10)
 ├── docs/decisions.md            why this project, decisions and their reasons, open questions
-├── docs/tooling-gotchas.md      tool facts and traps, GitNexus, open tool verifications
+├── docs/tooling-gotchas.md      tool facts and traps, open tool verifications
 ├── docs/EPICS_STORIES.md        work queue index; the stories are in docs/epics/
 ├── scripts/eslint-layers.ts     the layering rules of the ESLint config, and their test
 ├── scripts/check-escape-hatches.ts  the escape-hatch justification gate (`yarn lint:hatches`); its modules, the ESLint
