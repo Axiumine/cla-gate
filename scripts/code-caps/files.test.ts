@@ -11,7 +11,7 @@ import { CapsError, compareNames } from './types.ts';
 const SMALL = 'export const a = 1;\n';
 
 /** Tool state that is never source, spelled out so the contract is pinned and not echoed. */
-const TOOL_DIRS = ['.git', '.gitnexus', '.claude', '.idea', '.yarn', 'node_modules'];
+const TOOL_DIRS = ['.git', '.claude', '.idea', '.yarn', 'node_modules'];
 
 /** Build and report output, skipped only when walking a plain directory. */
 const OUTPUT_DIRS = [

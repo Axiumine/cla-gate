@@ -38,7 +38,6 @@ secrets/
 # editor, OS and local tool state
 .idea/
 .vscode/
-.gitnexus/
 .claude/settings.local.json
 *.log
 .DS_Store
