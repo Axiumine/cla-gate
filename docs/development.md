@@ -60,7 +60,7 @@ CI runs the same suite on real servers in two jobs ([the CI way](development/tes
 
 Browser tests: `yarn e2e` needs `yarn build` first and a migrated database whose `DATABASE_URL` is the **owner's** (the specs switch two clock triggers off inside one transaction to give the history fixed times, so the runtime role `cla_app` is refused), for example `(set -a; . ~/.config/cla/dev.env; set +a; DATABASE_URL="$MIGRATION_DATABASE_URL" yarn e2e)` after `yarn db:migrate`; the specs write their fixtures into that database, and the app under test trusts the loopback as its one proxy (`TRUST_PROXY=127.0.0.1`, set by the specs, nothing to configure). Visual baselines are only ever written inside the pinned container, which is Docker, so they are never regenerated on a development machine (see [`quality-gates.md`](quality-gates.md), Testing).
 
-Optional: `gitnexus analyze --skip-agents-md` builds a code knowledge graph (dev tooling only). A webhook tunnel (smee.io or similar) arrives with the GitHub App slice. Script names and their state (exists or deferred) are in the Commands table below. The work queue (epics, stories and their acceptance criteria) is in [`EPICS_STORIES.md`](EPICS_STORIES.md).
+A webhook tunnel (smee.io or similar) arrives with the GitHub App slice. Script names and their state (exists or deferred) are in the Commands table below. The work queue (epics, stories and their acceptance criteria) is in [`EPICS_STORIES.md`](EPICS_STORIES.md).
 
 ## Commands (`package.json` scripts)
 
