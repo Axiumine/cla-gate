@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Giovanni Manzoni
+#
+# The source branch of a promotion (CONTRIBUTING.md, "Branches"): a pull request into testing comes from dev, and one into
+# main from testing. Without this, a feature pull request aimed at the wrong base could be merged there. A pull request
+# runs the workflow file of its own merge commit, so this catches a mistake, not somebody who edits the file.
+name: Promotion source
+
+on:
+  pull_request:
+    branches: [testing, main]
+    # `edited` too: a pull request whose base is changed to one of these branches must be judged again.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promotion-source-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  promotion-source:
+    name: promotion-source
+    runs-on: [self-hosted, Linux, X64, cla-ci]
+    timeout-minutes: 5
+    steps:
+      # The branch names are chosen by whoever opens the pull request: they reach the script as variables only.
+      - name: Check the source branch of the promotion
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          case "$BASE_BRANCH" in
+            testing) source_branch=dev ;;
+            main) source_branch=testing ;;
+            *)
+              echo '::error::this check judges pull requests into testing and main only'
+              exit 1
+              ;;
+          esac
+          if [ "$HEAD_REPOSITORY" != "$REPOSITORY" ] || [ "$HEAD_BRANCH" != "$source_branch" ]; then
+            echo "::error::a pull request into $BASE_BRANCH must come from the branch $source_branch of this repository"
+            exit 1
+          fi

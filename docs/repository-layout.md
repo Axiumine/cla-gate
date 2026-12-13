@@ -367,6 +367,7 @@ Items marked (planned) do not exist yet.
 ├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the required job `codeql`,
 │                                all GitHub-hosted
 ├── .github/workflows/scorecard.yml  OpenSSF Scorecard, published to api.scorecard.dev (README badge), GitHub-hosted
+├── .github/workflows/promotion-source.yml  the source branch of a promotion: into testing from dev, into main from testing
 ├── .bestpractices.json                  proposed answers for the OpenSSF Best Practices form (bestpractices.dev reads it)
 ├── .code-caps-baseline.json
 ├── lefthook.yml  biome.json  eslint.config.mjs  fta.json  knip.json  vitest.config.ts

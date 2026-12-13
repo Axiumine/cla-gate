@@ -26,8 +26,16 @@ const workflowSchema = z.object({
 });
 const workflow = (name: string) => workflowSchema.parse(yamlOf(file(name)));
 
-test('the workflows are the three stages, the mutation gate, CodeQL and Scorecard', () => {
-  expect(FILES).toEqual(['candidate.yml', 'ci.yml', 'codeql.yml', 'integration.yml', 'mutation.yml', 'scorecard.yml']);
+test('the workflows are the three stages, the mutation gate, CodeQL, Scorecard and the source check of a promotion', () => {
+  expect(FILES).toEqual([
+    'candidate.yml',
+    'ci.yml',
+    'codeql.yml',
+    'integration.yml',
+    'mutation.yml',
+    'promotion-source.yml',
+    'scorecard.yml',
+  ]);
 });
 
 /** The events of a workflow, with the filter of each one and without the inputs of a manual run. */
@@ -49,6 +57,11 @@ test.each([
   // testing (a promotion pull request is compared with the branch it goes into) and of the default branch.
   ['codeql.yml', { pull_request: null, push: { branches: ['dev', 'testing', 'main'] }, workflow_dispatch: null }],
   ['scorecard.yml', { push: { branches: ['main'] }, branch_protection_rule: null }],
+  // Only the pull requests that promote: `edited` judges again a pull request whose base is changed.
+  [
+    'promotion-source.yml',
+    { pull_request: { branches: ['testing', 'main'], types: ['opened', 'synchronize', 'reopened', 'edited'] } },
+  ],
 ])('%s is started by exactly these events', (name, events) => {
   expect(triggers(name)).toEqual(events);
 });
@@ -80,6 +93,7 @@ test.each([
   ['integration.yml', ['postgres', 'e2e', 'caddy', 'container']],
   ['candidate.yml', ['semgrep', 'trivy', 'leaks', 'postgres-parity', 'server-soak', 'qodana']],
   ['mutation.yml', ['mutation']],
+  ['promotion-source.yml', ['promotion-source']],
 ])('the jobs of %s are the ones of its stage', (name, jobs) => {
   expect(Object.keys(workflow(name).jobs)).toEqual(jobs);
 });
