@@ -315,6 +315,7 @@ Items marked (planned) do not exist yet.
 ├── docs/github-app.md           App permissions, events, check name, rules
 ├── docs/operations.md           key rotation, backups, poison jobs, rate budget, secrets and provisioning; the guides below
 ├── docs/operations/             the eight operator guides (E19-S09): install, reverse-proxy, upgrade, backup-restore, key-rotation, troubleshooting, uninstall, data-protection
+├── docs/images/                 logo.svg (the project logo, brand colour #2563eb) and logo.png, its 512 px rendering shown at the top of README.md
 ├── docs/development/            test-database.md: running the tests against a PostgreSQL server and the test-database guard (E19-S10)
 ├── docs/decisions.md            why this project, decisions and their reasons, open questions
 ├── docs/tooling-gotchas.md      tool facts and traps, open tool verifications

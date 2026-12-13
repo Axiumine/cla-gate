@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.png" alt="CLA Platform logo" width="160"></p>
+
 # CLA Platform
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Axiumine/cla-gate/badge)](https://scorecard.dev/viewer/?uri=github.com/Axiumine/cla-gate)
@@ -151,6 +153,6 @@ Everything is strict by default: 100% coverage and type coverage, zero lint find
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE), SPDX identifier `AGPL-3.0-only`. `package.json` sets `"license": "AGPL-3.0-only"`. Dependencies must be AGPLv3-compatible (the same set as GPLv3: permissive licences such as MIT, Apache-2.0 and BSD are fine).
+[GNU Affero General Public License v3.0](LICENSE), SPDX identifier `AGPL-3.0-only`. Dependencies must be AGPLv3-compatible (the same set as GPLv3: MIT, Apache-2.0 and BSD are fine).
 
 Why AGPL and not GPL: [`docs/decisions.md`](docs/decisions.md#decisions).
