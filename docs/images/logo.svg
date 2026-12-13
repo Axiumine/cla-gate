@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Copyright (C) 2026 Giovanni Manzoni -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="logo-title">
+  <title id="logo-title">CLA Platform</title>
+  <rect width="512" height="512" rx="112" fill="#2563eb"/>
+  <path d="M152 80h152l80 80v248a24 24 0 0 1-24 24H152a24 24 0 0 1-24-24V104a24 24 0 0 1 24-24z" fill="#ffffff"/>
+  <path d="M304 80v56a24 24 0 0 0 24 24h56z" fill="#bfdbfe"/>
+  <rect x="168" y="192" width="176" height="20" rx="10" fill="#bfdbfe"/>
+  <rect x="168" y="236" width="120" height="20" rx="10" fill="#bfdbfe"/>
+  <path d="M168 344c14-44 40-60 46-36 5 21-20 44-14 14 5-25 34-34 42-10 5 15 22 8 40-12" fill="none" stroke="#2563eb" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="368" cy="384" r="88" fill="#2563eb"/>
+  <circle cx="368" cy="384" r="68" fill="#ffffff"/>
+  <path d="M336 386l22 22 44-46" fill="none" stroke="#2563eb" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
