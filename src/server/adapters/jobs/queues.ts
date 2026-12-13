@@ -66,10 +66,11 @@ export type QueueName = (typeof QUEUE_DEFINITIONS)[number]['name'];
 export const QUEUES: readonly QueueName[] = QUEUE_DEFINITIONS.map(({ name }) => name);
 
 /**
- * pg-boss's own queue for the occurrences of a schedule (E07-S08): the scheduler files each due occurrence of `sweep` here
- * and a worker of pg-boss forwards it to the queue it names. It is not one of ours, so it is not in {@link QUEUES} and has no
- * dead-letter queue (a lost tick is made up by the next one); the migrate step creates it so the runtime role does not
- * have to (`createQueue` of a queue that is not partitioned is a plain `INSERT`, but only the owner creates queues).
+ * pg-boss's own queue (E07-S08). Before 12.40 the scheduler filed each due occurrence of `sweep` here and a worker of
+ * pg-boss forwarded it; since 12.40 it sends the job itself and only forwards what an older instance left. pg-boss keeps
+ * the queue until its next major and creates it when the scheduler starts. It is not one of ours, so it is not in
+ * {@link QUEUES} and has no dead-letter queue; the migrate step creates it so the runtime role does not have to
+ * (`createQueue` of a queue that is not partitioned is a plain `INSERT`, but only the owner creates queues).
  */
 export const SCHEDULER_QUEUE = '__pgboss__send-it';
 
