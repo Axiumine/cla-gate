@@ -25,7 +25,7 @@ A commit travels `dev`, then `testing`, then `main` (maintainer's decision, 2026
 
 - `dev` is the integration branch. Every pull request targets it, Dependabot's included.
 - A promotion moves `dev` to `testing`, then `testing` to `main`, by a pull request merged with a merge commit, never a squash or a rebase, and only when the maintainer says so (an agent asks twice before it touches `main`). The pull request from `dev` into `testing` needs the integration checks of the tip of `dev`; the one from `testing` into `main` needs the candidate checks of the tip of `testing`. GitHub judges required checks on the head commit of a pull request, so the checks run once, on the push to the source branch, and the promotion inherits them: `ci.yml` runs on pull requests into `dev` only, and a promotion pull request runs `codeql` and nothing else. After a promotion, `git rev-parse testing^{tree} main^{tree}` prints the same tree twice. No commit of their own on `testing` or `main`, no hotfix branch, no rollback by force-push: a bug found on `testing` or `main` is fixed by a pull request into `dev` (a bad `main` by a revert there) and travels again.
-- A pull request into `testing` must come from `dev`, and one into `main` from `testing`: the job `promotion-source` (`promotion-source.yml`) fails any other. It blocks a merge once the rulesets of those branches require it. Branch protection of `testing` and `main` has to allow merge commits for this: it does not require linear history there, which is one of the settings the maintainer changes before the first promotion pull request (Maintainer commands).
+- A pull request into `testing` must come from `dev`, and one into `main` from `testing`: the job `promotion-source` (`promotion-source.yml`) fails any other. It blocks a merge once the rulesets of those branches require it. Their rulesets allow merge commits only and require no linear history (Repository protection); the maintainer applies them before the first promotion pull request (Maintainer commands).
 - Of several merges in a row, GitHub may drop the integration run of the commits in between (one pending run per concurrency group): promote the newest green one.
 - The pre-push hook runs the gate on every push: a promotion is merged on GitHub, so no push goes to `testing` or `main` from a clone ([`docs/toolchain.md`](docs/toolchain.md), hook pipeline).
 - `codeql.yml` is the one exception to "runs once": it also runs on a push to `dev`, to `testing` and to `main`, which gives code scanning its baseline of those branches (a promotion pull request is compared with the branch it goes into). Every workflow but Scorecard can also be started by hand.
@@ -35,17 +35,18 @@ A commit travels `dev`, then `testing`, then `main` (maintainer's decision, 2026
 
 ## Commit policy
 
-Commit or push only when asked (agents and tooling included). Do not rewrite history on shared branches. Never bypass a hook or a gate (`--no-verify`, `LEFTHOOK=0`; hard rule 1 in [`CLAUDE.md`](CLAUDE.md)). Squash or rebase merges only, because `main` keeps a linear history.
+Commit or push only when asked (agents and tooling included). Do not rewrite history on shared branches. Never bypass a hook or a gate (`--no-verify`, `LEFTHOOK=0`; hard rule 1 in [`CLAUDE.md`](CLAUDE.md)). A pull request into `dev` merges by squash or rebase, because `dev` keeps a linear history; a promotion pull request merges by merge commit (Branches).
 
 ## Repository protection
 
-Repo: `Axiumine/cla-gate` (public, default branch `main`). Branch protection on `dev` (set 2026-12-06), `testing` (set 2026-12-06) and `main` (set 2026-11-01), applied to admins too (`enforce_admins`):
+Repo: `Axiumine/cla-gate` (public, default branch `main`). One ruleset for each of `dev`, `testing` and `main`, with no bypass actors, so admins are held too. The rulesets take effect when the maintainer runs the [Maintainer commands](#maintainer-commands). Until then GitHub holds the classic branch protection they replace, which requires a linear history of all three branches, so no promotion pull request can merge.
 
-- Required status checks: on `dev` `static`, `coverage` and `codeql`; on `testing` `postgres` and `e2e`; on `main` `semgrep`, `trivy`, `qodana`, `leaks` and `postgres-parity` (this allocation takes effect when the maintainer runs the commands below). Strict on `dev`: a pull request merges only when its branch is up to date with `dev`. After a merge nothing runs `static` or `coverage` again, and a squash or rebase merge gives `dev` a new commit id: its tree is the one the checks judged only because the branch was up to date. Not strict on `testing` and `main`, which take fast-forwards. These are the exact job names the workflows must use; renaming a job breaks the rule. All fail closed: `qodana` is red when `QODANA_TOKEN` is missing (never skipped, because a skipped required job counts as passing), `postgres` and `postgres-parity` are red without the secret `CI_DATABASE_URL` or when the LAN server does not answer, and `coverage` and `codeql` close a matrix and are red unless every leg succeeded.
-- Linear history, force-pushes and deletion blocked; conversation resolution required where pull requests merge.
+- Required status checks: on `dev` `static`, `coverage` and `codeql`; on `testing` `postgres`, `e2e` and `promotion-source`; on `main` `semgrep`, `trivy`, `qodana`, `leaks`, `postgres-parity` and `promotion-source`. Strict on `dev`: a pull request merges only when its branch is up to date with `dev`. After a merge nothing runs `static` or `coverage` again, and a squash or rebase merge gives `dev` a new commit id: its tree is the one the checks judged only because the branch was up to date. Not strict on `testing` and `main`: each promotion leaves there a merge commit that the branch before does not have. These are the exact job names the workflows must use; renaming a job breaks the rule. All fail closed: `qodana` is red when `QODANA_TOKEN` is missing (never skipped, because a skipped required job counts as passing), `postgres` and `postgres-parity` are red without the secret `CI_DATABASE_URL` or when the LAN server does not answer, and `coverage` and `codeql` close a matrix and are red unless every leg succeeded.
+- A pull request is required on all three, with every conversation resolved. `dev` merges by squash or rebase and keeps a linear history; `testing` and `main` merge by merge commit only.
+- Force-pushes and deletion are blocked on all three.
 - No required reviews (single maintainer; a self-approval is impossible).
-- Consequence: there are no direct pushes to `dev`. Every change, including docs, goes through a pull request whose three required checks pass; `testing` and `main` only receive a fast-forward of a commit that is green on the stage before (Branches). The required jobs are real ones, never placeholders that always pass. `coverage` merges the reports of the `coverage shard (i/4)` jobs; it must keep running when a shard fails (`if: always()`), so that a failed shard fails the check instead of skipping it.
-- Emergency unblock (maintainer only, re-add the checks afterwards): `gh api -X DELETE repos/Axiumine/cla-gate/branches/dev/protection/required_status_checks` (`testing` or `main` in place of `dev` for the others). If only the Qodana licence or token lapsed, `qodana` is red on every candidate and blocks every promotion to `main` (no skip): renew the secret (see Maintainer commands) or set the checks of `main` without `qodana` and put it back afterwards. If the [LAN PostgreSQL server](docs/ci-runners.md#the-lan-postgresql-server) or the secret `CI_DATABASE_URL` is away, `postgres-parity` is red on every candidate and blocks every promotion to `main` (no skip), as `postgres` does for `testing`: bring it back and re-run the failed job, or set the checks of `main` without `postgres-parity` and put it back afterwards.
+- Consequence: there are no direct pushes to `dev`, `testing` or `main`. Every change, including docs, goes through a pull request into `dev` whose three required checks pass; `testing` and `main` take only a promotion pull request, whose head commit is green on the stage before (Branches). The required jobs are real ones, never placeholders that always pass. `coverage` merges the reports of the `coverage shard (i/4)` jobs; it must keep running when a shard fails (`if: always()`), so that a failed shard fails the check instead of skipping it.
+- Emergency unblock (maintainer only, put it back afterwards): send the branch's ruleset again without the check that cannot report (the JSON of Maintainer commands, step 1, with `gh api -X PUT repos/Axiumine/cla-gate/rulesets/<id>`). `-f enforcement=disabled` lifts a whole ruleset, the force-push and deletion blocks included: only when an edit is not enough. If only the Qodana licence or token lapsed, `qodana` is red on every candidate and blocks every promotion to `main` (no skip): renew the secret (see Maintainer commands) or take `qodana` out of the ruleset of `main` and put it back afterwards. If the [LAN PostgreSQL server](docs/ci-runners.md#the-lan-postgresql-server) or the secret `CI_DATABASE_URL` is away, `postgres-parity` is red on every candidate and blocks every promotion to `main` (no skip), as `postgres` does for `testing`: bring it back and re-run the failed job, or take `postgres-parity` out of the ruleset of `main` and put it back afterwards.
 - CI runs on one of the maintainer's shared self-hosted runners, the one labelled `cla-ci` (`[self-hosted, Linux, X64, cla-ci]`), with the fork-PR approval gate (`all_external_contributors`) as the only protection: read the WHOLE diff before approving a fork run. Ports are random, free, loopback only, 32769-60999 (`yarn dev` and every test that listens pick one; the app's own default `PORT` 3000 for `yarn start` is the one recorded exception). Jobs have a timeout of at most 60 minutes (the one exception is `mutation`), no `container:` or `services:`, no git hooks, and keep all tool state under `$RUNNER_TEMP`. `release.yml`, `scorecard.yml` and `codeql.yml` (any file named like them) stay on `ubuntu-24.04`, as does the `qodana` job. The `postgres`, `postgres-parity` and `server-soak` jobs hold one secret on the shared runner, the connection string of the CI database role. Full policy and the checklist: [`docs/ci-runners.md`](docs/ci-runners.md); `yarn ci:runners` guards it.
 - **Stable** (a job that is not required yet may become required only when it is): it passed on the last 10 runs of its stage and on every run of the last 7 days, with no re-run for flakiness, and its slowest run is under 80% of its `timeout-minutes`. The evidence is the run URLs from `gh run list --workflow <file> --json databaseId,conclusion,createdAt,headBranch`.
 - The jobs `container` (E19-S08, the container smoke test) and `caddy` (E19-S05, the validation of the proxy's configuration) are required of no branch. `container` may be added to `testing` once it is stable. Neither is `server-soak` (the [memory soak of the server](docs/quality-gates.md#server-memory-soak)), which may be added to `main` once it is stable.
@@ -58,36 +59,66 @@ Repo: `Axiumine/cla-gate` (public, default branch `main`). Branch protection on 
 
 A pull request cannot change repository settings, so the maintainer runs these, with `gh` authenticated as an admin of `Axiumine/cla-gate`.
 
-**Order for the split of the CI by stage.** (1) Run step 1 for `dev` before the pull request that splits the workflows is merged: it runs no `qodana`, so it would wait for that check forever. The same command turns `strict` on, so that pull request has to be up to date with `dev`. (2) After the merge, bring every other open pull request up to date: a head that predates the split reports the old job names. (3) When the push run of `integration.yml` on `dev` is green, run step 1 for `testing`; it must be in place before a commit is promoted. (4) Before the first fast-forward of `main`, when the push run of `candidate.yml` on `testing` is green, run step 1 for `main`: it adds the candidate checks and drops the pull request ones (a squashed commit of `dev` never gets `static` or `coverage`). Requiring a check that has never reported blocks every push.
+**Order for the move to rulesets.** (1) Create the three rulesets and read them back. (2) Delete the classic branch protection: while both exist the stricter rule wins, so nothing is ever unprotected. (3) Open the first promotion pull request. A required check that never reports blocks the merge: each one above reports on the head commit of the pull request that waits for it (`integration.yml` on the push to `dev`, `candidate.yml` on the push to `testing`, `promotion-source` on the promotion pull request itself).
 
-1. Required status checks (`enforce_admins` is on, so even an admin cannot bypass a red check). Each command is followed by its read-back:
-
-   ```sh
-   gh api -X PATCH repos/Axiumine/cla-gate/branches/dev/protection/required_status_checks --input - <<'JSON'
-   {"strict": true, "contexts": ["static", "coverage", "codeql"]}
-   JSON
-   gh api repos/Axiumine/cla-gate/branches/dev/protection/required_status_checks --jq '.contexts'
-   ```
-
-   `testing` was protected without required checks, so the whole protection is written once:
+1. One ruleset per branch. `integration_id` 15368 is GitHub Actions, so no other app can report these names:
 
    ```sh
-   gh api -X PUT repos/Axiumine/cla-gate/branches/testing/protection --input - <<'JSON'
-   {"required_status_checks": {"strict": false, "contexts": ["postgres", "e2e"]},
-    "enforce_admins": true, "required_pull_request_reviews": null, "restrictions": null,
-    "required_linear_history": true, "allow_force_pushes": false, "allow_deletions": false}
+   gh api -X POST repos/Axiumine/cla-gate/rulesets --input - <<'JSON'
+   {"name": "dev", "target": "branch", "enforcement": "active", "bypass_actors": [],
+    "conditions": {"ref_name": {"include": ["refs/heads/dev"], "exclude": []}},
+    "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}, {"type": "required_linear_history"},
+     {"type": "pull_request", "parameters": {"allowed_merge_methods": ["squash", "rebase"], "required_approving_review_count": 0,
+       "required_review_thread_resolution": true, "dismiss_stale_reviews_on_push": false,
+       "require_code_owner_review": false, "require_last_push_approval": false}},
+     {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": true,
+       "required_status_checks": [{"context": "static", "integration_id": 15368}, {"context": "coverage", "integration_id": 15368}, {"context": "codeql", "integration_id": 15368}]}}]}
    JSON
-   gh api repos/Axiumine/cla-gate/branches/testing/protection/required_status_checks --jq '.contexts'
    ```
 
    ```sh
-   gh api -X PATCH repos/Axiumine/cla-gate/branches/main/protection/required_status_checks --input - <<'JSON'
-   {"strict": false, "contexts": ["semgrep", "trivy", "qodana", "leaks", "postgres-parity"]}
+   gh api -X POST repos/Axiumine/cla-gate/rulesets --input - <<'JSON'
+   {"name": "testing", "target": "branch", "enforcement": "active", "bypass_actors": [],
+    "conditions": {"ref_name": {"include": ["refs/heads/testing"], "exclude": []}},
+    "rules": [{"type": "deletion"}, {"type": "non_fast_forward"},
+     {"type": "pull_request", "parameters": {"allowed_merge_methods": ["merge"], "required_approving_review_count": 0,
+       "required_review_thread_resolution": true, "dismiss_stale_reviews_on_push": false,
+       "require_code_owner_review": false, "require_last_push_approval": false}},
+     {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": false,
+       "required_status_checks": [{"context": "postgres", "integration_id": 15368}, {"context": "e2e", "integration_id": 15368}, {"context": "promotion-source", "integration_id": 15368}]}}]}
    JSON
-   gh api repos/Axiumine/cla-gate/branches/main/protection/required_status_checks --jq '.contexts'
    ```
 
-2. A ruleset with a code scanning rule (tool CodeQL, alerts of level error and security alerts of severity high or higher block the merge), no bypass actors, active, on `dev` and `main` (`testing` takes no pull requests, so it is not included). Read-back second:
+   ```sh
+   gh api -X POST repos/Axiumine/cla-gate/rulesets --input - <<'JSON'
+   {"name": "main", "target": "branch", "enforcement": "active", "bypass_actors": [],
+    "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
+    "rules": [{"type": "deletion"}, {"type": "non_fast_forward"},
+     {"type": "pull_request", "parameters": {"allowed_merge_methods": ["merge"], "required_approving_review_count": 0,
+       "required_review_thread_resolution": true, "dismiss_stale_reviews_on_push": false,
+       "require_code_owner_review": false, "require_last_push_approval": false}},
+     {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": false,
+       "required_status_checks": [{"context": "semgrep", "integration_id": 15368}, {"context": "trivy", "integration_id": 15368}, {"context": "qodana", "integration_id": 15368}, {"context": "leaks", "integration_id": 15368}, {"context": "postgres-parity", "integration_id": 15368}, {"context": "promotion-source", "integration_id": 15368}]}}]}
+   JSON
+   ```
+
+   Read-back (the ids are for a later `PUT`; the second command lists the rules that hold a branch, repeat it for `testing` and `main`):
+
+   ```sh
+   gh api repos/Axiumine/cla-gate/rulesets --jq '.[] | {id, name, enforcement}'
+   gh api repos/Axiumine/cla-gate/rules/branches/dev
+   ```
+
+2. Delete the classic branch protection, once step 1 reads back. The read-back answers 404 (`Branch not protected`):
+
+   ```sh
+   for branch in dev testing main; do
+     gh api -X DELETE "repos/Axiumine/cla-gate/branches/$branch/protection"
+     gh api "repos/Axiumine/cla-gate/branches/$branch/protection"
+   done
+   ```
+
+3. A ruleset with a code scanning rule (tool CodeQL, alerts of level error and security alerts of severity high or higher block the merge), no bypass actors, active, on `dev` and `main` (`testing` is not included: a promotion brings it no code that was not judged on the pull request into `dev`). Read-back second:
 
    ```sh
    gh api -X POST repos/Axiumine/cla-gate/rulesets --input - <<'JSON'
@@ -99,8 +130,8 @@ A pull request cannot change repository settings, so the maintainer runs these, 
    gh api repos/Axiumine/cla-gate/rulesets --jq '.[] | {id, name, enforcement}'
    ```
 
-   It exists already; this is how to make it again. Lift it in an emergency with `gh api -X PUT repos/Axiumine/cla-gate/rulesets/<id> -f enforcement=disabled` (and back to `active` afterwards). The organisation's ruleset "default branch: no deletion, no force-push" names `main` and the default branch only; `dev` and `testing` get the same two blocks from their branch protection.
-3. Renew `QODANA_TOKEN` (last renewed 2026-11-14) when the licence is renewed or the token changes: `gh secret set QODANA_TOKEN --repo Axiumine/cla-gate`. Until then `qodana` is red on every candidate. The copy in the Dependabot secrets is no longer read: no pull request runs `qodana`.
+   It exists already; this is how to make it again. Lift it in an emergency with `gh api -X PUT repos/Axiumine/cla-gate/rulesets/<id> -f enforcement=disabled` (and back to `active` afterwards). The organisation's ruleset "default branch: no deletion, no force-push" is disabled (read 2026-12-14): every branch gets both blocks from its own protection.
+4. Renew `QODANA_TOKEN` (last renewed 2026-11-14) when the licence is renewed or the token changes: `gh secret set QODANA_TOKEN --repo Axiumine/cla-gate`. Until then `qodana` is red on every candidate. The copy in the Dependabot secrets is no longer read: no pull request runs `qodana`.
 
 **Never enable CodeQL default setup** (Settings, Code security) next to `codeql.yml`. GitHub then rejects the upload of the workflow ("CodeQL analyses from advanced configurations cannot be processed when the default setup is enabled"), so `codeql` goes red, and default setup skips fork pull requests. If it is on, switch it off before anything else.
 
