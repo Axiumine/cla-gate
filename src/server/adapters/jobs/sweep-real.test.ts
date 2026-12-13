@@ -84,7 +84,6 @@ async function scene() {
           createPgBoss({
             ...options,
             cronMonitorIntervalSeconds: SCHEDULER_SECONDS,
-            cronWorkerIntervalSeconds: SCHEDULER_SECONDS,
           }),
         workers: {
           registry,
@@ -176,7 +175,10 @@ realPostgresOnly('a schedule that is due puts one sweep job on the queue, which 
   const { registry, seen } = recordingRegistry();
   await world.start(registry, 5);
   // the cron of the interval is not due for minutes; one that is due every minute is, at once, for the scheduler to find
-  await sql`update pgboss.schedule set cron = '* * * * *' where name = 'sweep'`.execute(world.owner);
+  // (the cursor goes back a minute too: pg-boss sends no occurrence older than the definition of its schedule)
+  await sql`update pgboss.schedule set cron = '* * * * *', sent_on = now() - interval '1 minute' where name = 'sweep'`.execute(
+    world.owner,
+  );
   await eventually(() => {
     expect(seen).toEqual([{ type: 'sweep' }]);
   });

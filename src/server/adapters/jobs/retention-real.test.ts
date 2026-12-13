@@ -91,7 +91,6 @@ async function scene() {
           createPgBoss({
             ...options,
             cronMonitorIntervalSeconds: SCHEDULER_SECONDS,
-            cronWorkerIntervalSeconds: SCHEDULER_SECONDS,
           }),
         workers: {
           registry,
@@ -167,7 +166,10 @@ realPostgresOnly(
     const world = await scene();
     await world.start(registryOver(world.db));
     // the cron of the schedule is not due until 03:17; one that is due every minute is, at once, for the scheduler to find
-    await sql`update pgboss.schedule set cron = '* * * * *' where name = 'retention-sweep'`.execute(world.owner);
+    // (the cursor goes back a minute too: pg-boss sends no occurrence older than the definition of its schedule)
+    await sql`update pgboss.schedule set cron = '* * * * *', sent_on = now() - interval '1 minute' where name = 'retention-sweep'`.execute(
+      world.owner,
+    );
     await eventually(async () => {
       expect((await jobsOf(world.owner)).map((job) => job.state)).toEqual(['completed']);
     });
