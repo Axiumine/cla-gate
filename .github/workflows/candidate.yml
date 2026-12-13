@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# The candidate stage: every push to testing, which is a fast-forward to a commit of dev whose integration checks are green.
+# The candidate stage: every push to testing, which is the merge commit of a promotion pull request from dev, whose head had
+# green integration checks.
 # These checks judge the commit that may go to main: their results depend on data that changes without a commit (Semgrep's
 # rulesets, the Trivy and Qodana vulnerability data) or they take long (leaks, server-soak). Nothing here repeats an earlier
 # stage, and nothing runs again when the same commit reaches main (CONTRIBUTING.md, "Branches"). `semgrep`, `trivy`, `qodana`,

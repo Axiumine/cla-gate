@@ -38,14 +38,16 @@ function triggers(name: string): Record<string, unknown> {
 }
 
 test.each([
-  ['ci.yml', { pull_request: null, workflow_dispatch: null }],
+  // Pull requests into dev only: a promotion pull request carries code that already passed them, and its head commit holds the
+  // checks of its stage.
+  ['ci.yml', { pull_request: { branches: ['dev'] }, workflow_dispatch: null }],
   ['integration.yml', { push: { branches: ['dev'] }, workflow_dispatch: null }],
   ['candidate.yml', { push: { branches: ['testing'] }, workflow_dispatch: null }],
   // In no stage until it is faster: a release tag or a person starts it.
   ['mutation.yml', { push: { tags: ['v*'] }, workflow_dispatch: null }],
-  // The one workflow that runs again on a commit it has judged: the push runs give code scanning its baseline of dev and
-  // of the default branch.
-  ['codeql.yml', { pull_request: null, push: { branches: ['dev', 'main'] }, workflow_dispatch: null }],
+  // The one workflow that runs again on a commit it has judged: the push runs give code scanning its baseline of dev, of
+  // testing (a promotion pull request is compared with the branch it goes into) and of the default branch.
+  ['codeql.yml', { pull_request: null, push: { branches: ['dev', 'testing', 'main'] }, workflow_dispatch: null }],
   ['scorecard.yml', { push: { branches: ['main'] }, branch_protection_rule: null }],
 ])('%s is started by exactly these events', (name, events) => {
   expect(triggers(name)).toEqual(events);

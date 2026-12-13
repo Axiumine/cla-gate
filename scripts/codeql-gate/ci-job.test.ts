@@ -77,9 +77,9 @@ function step(name: string) {
   return found;
 }
 
-test('the workflow runs on pull requests, pushes to dev and main and by hand, and on nothing else', () => {
+test('the workflow runs on pull requests, pushes to dev, testing and main and by hand, and on nothing else', () => {
   expect(workflow.name).toBe('CodeQL');
-  expect(workflow.on.push.branches).toEqual(['dev', 'main']);
+  expect(workflow.on.push.branches).toEqual(['dev', 'testing', 'main']);
 });
 
 test('the required check always runs: no trigger carries a filter, so every pull request gets the check', () => {

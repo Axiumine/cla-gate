@@ -33,9 +33,10 @@ on:
   pull_request:
   push:
     # The one check that runs again on a commit after its pull request (CONTRIBUTING.md, "Branches"): code scanning compares a
-    # pull request with the analysis of its target branch, so dev needs one, and the alerts of the default branch are those of
-    # the last analysis of main. There is no schedule: new CodeQL queries reach old code with the next pull request.
-    branches: [dev, main]
+    # pull request with the analysis of its target branch, so dev, testing and main each need one (a promotion pull request is
+    # compared with the branch it goes into), and the alerts of the default branch are those of the last analysis of main.
+    # There is no schedule: new CodeQL queries reach old code with the next pull request.
+    branches: [dev, testing, main]
   workflow_dispatch:
 
 permissions:

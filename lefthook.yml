@@ -40,18 +40,16 @@ pre-commit:
           - name: trivy
             run: yarn trivy:secrets
 
-# The push gate runs on every push except a promotion, a fast-forward of testing or main to a commit that origin/dev already
-# has: scripts/dev/pre-push.ts reads the refs git writes on standard input and runs `yarn gate` for everything else. Do not
-# run this hook by hand, it waits for that input on the terminal: `yarn gate` is the manual command.
+# The push gate runs on every push. A promotion is a pull request merged on GitHub (CONTRIBUTING.md, Branches), so nothing is
+# pushed to testing or main from here. The job calls `yarn gate`, which is the same gate by hand.
 pre-push:
   follow: true
   jobs:
-    - name: gate-unless-promotion
-      run: node scripts/dev/pre-push.ts
-      use_stdin: true
+    - name: gate
+      run: yarn gate
 
-# The push gate, a hook of its own so that `yarn gate` never reads standard input. Git knows no hook of this name, so
-# `lefthook install` writes no file for it.
+# The push gate, a hook of its own so that `yarn gate` runs it by hand and the pre-push job above runs it too. Git knows no hook
+# of this name, so `lefthook install` writes no file for it.
 gate:
   piped: true
   jobs:
