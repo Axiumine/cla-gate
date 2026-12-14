@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
-import { diffLines } from 'diff';
+import { type LineKind, shortestEdit } from './shortest-edit.ts';
 
 // The line diff of two versions of a CLA (E18-S11), computed in the browser from the two texts the server sent and checked: nothing
 // about it is stored or sent. The texts are canonical (LF line ends, E12-S02), so a line is what lies between two line feeds.
-
-/** How a line stands between the two texts: it is in both, only in the older one (removed) or only in the newer one (added). */
-type LineKind = 'same' | 'removed' | 'added';
 
 export interface DiffLine {
   readonly kind: LineKind;
@@ -34,18 +31,19 @@ export const MAX_EDITS = 2000;
  */
 export const MAX_UNFOLDED_RUN = 6;
 
-/** The lines of a chunk of text: split at line feeds, with no empty last line for the line feed that ends the chunk. */
-function linesOf(chunk: string): string[] {
-  const lines = chunk.split('\n');
-  if (lines.at(-1) === '') {
-    lines.pop();
-  }
-  return lines;
+/** The lines of a text, each with the line feed that ends it. A last line without one keeps that difference. */
+function linesOf(text: string): string[] {
+  return text === '' ? [] : text.split(/(?<=\n)/);
 }
 
-/** Every line of `text` as one kind. */
-function allAs(kind: LineKind, text: string): BareLine[] {
-  return linesOf(text).map((line) => ({ kind, text: line }));
+/** A line as it is shown: without its line feed. */
+function shown(kind: LineKind, line: string): BareLine {
+  return { kind, text: line.endsWith('\n') ? line.slice(0, -1) : line };
+}
+
+/** Every line as one kind. */
+function allAs(kind: LineKind, lines: readonly string[]): BareLine[] {
+  return lines.map((line) => shown(kind, line));
 }
 
 /** The lines in reading order, each with its place. */
@@ -53,18 +51,12 @@ function numbered(lines: readonly BareLine[]): DiffLine[] {
   return lines.map((line, at) => ({ ...line, at }));
 }
 
-/** What `diffLines` found, or the two texts as they are when the search gave up (`undefined`): every line of the older removed, every line of the newer added. */
-function changesOf(from: string, to: string): BareLine[] {
-  const changes = diffLines(from, to, { maxEditLength: MAX_EDITS });
-  if (changes === undefined) {
-    return [...allAs('removed', from), ...allAs('added', to)];
-  }
-  return changes.flatMap((change) => {
-    if (change.added) {
-      return allAs('added', change.value);
-    }
-    return allAs(change.removed ? 'removed' : 'same', change.value);
-  });
+/** The shortest edit, or the two texts as they are when the search gave up (`undefined`): every line of the older removed, every line of the newer added. */
+function changesOf(from: readonly string[], to: readonly string[]): BareLine[] {
+  const edits = shortestEdit(from, to, MAX_EDITS);
+  return edits === undefined
+    ? [...allAs('removed', from), ...allAs('added', to)]
+    : edits.map(({ kind, line }) => shown(kind, line));
 }
 
 /**
@@ -72,7 +64,7 @@ function changesOf(from: string, to: string): BareLine[] {
  * `added`, and the rest `same`. Two identical texts are all `same`.
  */
 export function diffOf(from: string, to: string): DiffLine[] {
-  return numbered(from === to ? allAs('same', from) : changesOf(from, to));
+  return numbered(changesOf(linesOf(from), linesOf(to)));
 }
 
 /** Whether the two texts have no line that differs. */
