@@ -26,7 +26,7 @@
   "repo_track_status": "Met",
   "repo_track_justification": "git",
   "repo_interim_status": "Met",
-  "repo_interim_justification": "Every change is a pull request on main: https://github.com/Axiumine/cla-gate/commits/main",
+  "repo_interim_justification": "Every change is a public commit on main, the only branch: https://github.com/Axiumine/cla-gate/commits/main",
   "repo_distributed_status": "Met",
   "repo_distributed_justification": "git",
   "version_unique_status": "Unmet",
@@ -64,7 +64,7 @@
   "test_policy_status": "Met",
   "test_policy_justification": "Every behaviour change ships with tests: https://github.com/Axiumine/cla-gate/blob/main/CLAUDE.md (hard rule 2).",
   "tests_are_added_status": "Met",
-  "tests_are_added_justification": "Coverage thresholds of 100% are a required check.",
+  "tests_are_added_justification": "Coverage thresholds of 100% are enforced by the pre-push gate and by every release.",
   "tests_documented_added_status": "Met",
   "tests_documented_added_justification": "https://github.com/Axiumine/cla-gate/blob/main/CLAUDE.md (hard rule 2) and https://github.com/Axiumine/cla-gate/blob/main/docs/quality-gates.md",
   "warnings_status": "Met",
@@ -97,7 +97,7 @@
   "static_analysis_common_vulnerabilities_status": "Met",
   "static_analysis_common_vulnerabilities_justification": "CodeQL security-extended and Semgrep.",
   "static_analysis_often_status": "Met",
-  "static_analysis_often_justification": "CodeQL runs on every pull request.",
+  "static_analysis_often_justification": "CodeQL runs on every pull request and every push to main.",
   "dynamic_analysis_unsafe_status": "N/A",
   "dynamic_analysis_unsafe_justification": "TypeScript only, a memory-safe language."
 }

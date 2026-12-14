@@ -360,14 +360,14 @@ Items marked (planned) do not exist yet.
 ├── tests/smoke/                 the scenarios of the container smoke test (boot, compose files, hardening, roles, configured mode, failure, backup, TLS)
 ├── LICENSE                      AGPL-3.0-only
 ├── rules/                       Semgrep rules cache, created by `yarn semgrep:rules` (git-ignored, never committed)
-├── .github/workflows/ci.yml     the pull request stage: static, coverage-shard and coverage; .github/dependabot.yml
-├── .github/workflows/integration.yml  push to dev: postgres, e2e, caddy, container
-├── .github/workflows/candidate.yml    push to testing: semgrep, trivy, leaks, postgres-parity, server-soak and qodana (GitHub-hosted, fails closed)
-├── .github/workflows/mutation.yml     the mutation gate: by hand and on v* tags
-├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the required job `codeql`,
+├── .github/workflows/release.yml  a pushed tag vX.Y.Z: version, then ci, integration and candidate, then mutation, then publish (image on ghcr.io, GitHub Release); GitHub-hosted
+├── .github/workflows/ci.yml     reusable, called by release.yml: static, coverage-shard and coverage; .github/dependabot.yml
+├── .github/workflows/integration.yml  reusable: postgres, e2e, caddy, container
+├── .github/workflows/candidate.yml    reusable: semgrep, trivy, leaks, postgres-parity, server-soak and qodana (GitHub-hosted, fails closed)
+├── .github/workflows/mutation.yml     reusable: the mutation gate, the last check of a release, or by hand
+├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the aggregator job `codeql`,
 │                                all GitHub-hosted
 ├── .github/workflows/scorecard.yml  OpenSSF Scorecard, published to api.scorecard.dev (README badge), GitHub-hosted
-├── .github/workflows/promotion-source.yml  the source branch of a promotion: into testing from dev, into main from testing
 ├── .bestpractices.json                  proposed answers for the OpenSSF Best Practices form (bestpractices.dev reads it)
 ├── .code-caps-baseline.json
 ├── lefthook.yml  biome.json  eslint.config.mjs  fta.json  knip.json  vitest.config.ts

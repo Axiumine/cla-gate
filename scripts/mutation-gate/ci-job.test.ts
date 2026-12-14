@@ -141,20 +141,18 @@ test('the matrix is every shard of shards.ts, or the one shard a manual run pick
   expect(job.steps.filter((each) => (each.run ?? '').includes('inputs.shard'))).toEqual([]);
 });
 
-test('a manual run has a force input that defaults to false and a shard choice that defaults to all; a v* tag starts it too, nothing else', () => {
+test('a manual run has a force input that defaults to false and a shard choice that defaults to all; a release calls it too, nothing else', () => {
   const { force, shard } = workflow.on.workflow_dispatch.inputs;
   expect(force).toMatchObject({ type: 'boolean', default: false });
   expect(force.description).not.toBe('');
   expect(shard).toMatchObject({ type: 'choice', default: 'all' });
   expect(shard.description).not.toBe('');
   expect(workflow.on.schedule).toBeUndefined();
+  // No push, no tag: release.yml (workflow_call) and a person (workflow_dispatch) start it.
   expect(Object.keys(z.object({ on: z.record(z.string(), z.unknown()) }).parse(yamlOf(MUTATION_WORKFLOW)).on)).toEqual([
-    'push',
+    'workflow_call',
     'workflow_dispatch',
   ]);
-  expect(z.object({ on: z.object({ push: z.unknown() }) }).parse(yamlOf(MUTATION_WORKFLOW)).on.push).toEqual({
-    tags: ['v*'],
-  });
 });
 
 test('the shard choice offers all and every shard, in the order of shards.ts, so GitHub refuses anything else', () => {

@@ -17,7 +17,7 @@ test('the job is named caddy, runs on the shared self-hosted runners and may tak
   expect(job['timeout-minutes']).toBe(10);
 });
 
-test('the job is informative: no other job waits for it, and it waits for none, so it cannot hold up a required check', () => {
+test('the job stands alone: no other job waits for it, and it waits for none (release.yml waits for the whole workflow)', () => {
   expect(job.needs).toBeUndefined();
   expect(ciText).not.toMatch(/needs:.*\bcaddy\b/);
   expect(ciText).not.toMatch(/- caddy$/m);
@@ -47,10 +47,8 @@ test('the job has no container, no services, no permissions of its own, no secre
   expect(job.permissions).toBeUndefined();
   expect(job.env).toBeUndefined();
   expect(job.steps.filter((step) => step['continue-on-error'] !== undefined)).toEqual([]);
-  // The one step with an environment of its own is the guard of the stage branch (ci-stages.test.ts pins it).
-  expect(job.steps.filter((step) => step.env !== undefined).map((step) => step.name)).toEqual([
-    'Require the stage branch',
-  ]);
+  // No step has an environment of its own: the job needs none (the old guard of the stage branch is gone with the stages).
+  expect(job.steps.filter((step) => step.env !== undefined).map((step) => step.name)).toEqual([]);
   const text = ciText.slice(ciText.indexOf('\n  caddy:\n'), ciText.indexOf('\n  # The container smoke test'));
   expect(text).not.toMatch(/^ +(container|services|ports):/m);
   expect(text).not.toContain('secrets.');

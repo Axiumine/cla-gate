@@ -11,6 +11,7 @@ const CODEQL = '.github/workflows/codeql.yml';
 const JOB = '  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n';
 const TOP = `${CI}: workflow: R5 top-level`;
 const PACKAGES = 'packages';
+const ATTESTATIONS = 'attestations';
 
 /** The report lines for a workflow with the given permissions block and jobs, as the file `file`. */
 function lines(file: string, permissions: string, jobs = JOB): string[] {
@@ -186,4 +187,85 @@ test('a file or job name cannot forge a report line: control characters are esca
   const [line] = checkWorkflow('.github/workflows/x\u0007.yml', parsed).map(formatViolation);
   expect(line).toContain('.github/workflows/x\\x07.yml: job "a\\x0a::error::forged": R1 ');
   expect(line).not.toMatch(/\p{Cc}/u);
+});
+
+// release.yml (docs/ci-runners.md): the one job that publishes may write. The exception is named by file and job, so nothing else
+// gets it. The words are built from parts for scripts/docker/no-publication.test.ts, which scans every file under scripts/.
+const PUBLISH_WRITES = `    permissions:\n      contents: write\n      ${PACKAGES}: write\n      ${ATTESTATIONS}: write\n      id-token: write\n`;
+
+function publishJob(id: string, permissions: string): string {
+  return `  ${id}:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 60\n${permissions}`;
+}
+
+test('R5 lets the publish job of release.yml hold contents, packages and attestations: write and id-token: write', () => {
+  expect(lines(RELEASE, GOOD, publishJob('publish', PUBLISH_WRITES))).toEqual([]);
+});
+
+test.each([
+  ['contents: write', 'contents: write'],
+  [`${PACKAGES}: write`, `${PACKAGES}: write`],
+  [`${ATTESTATIONS}: write`, `${ATTESTATIONS}: write`],
+  ['id-token: write', 'id-token: write'],
+  ['contents: read', 'contents: read'],
+])('R5 accepts %s alone in the publish job of release.yml', (_what, permission) => {
+  expect(lines(RELEASE, GOOD, publishJob('publish', `    permissions:\n      ${permission}\n`))).toEqual([]);
+});
+
+test.each([
+  ['another job of release.yml', RELEASE, 'build', true],
+  ['a job whose name only starts like it', RELEASE, 'publish-image', true],
+  ['a job whose name differs in case', RELEASE, 'Publish', true],
+  ['the publish job of release.yaml', '.github/workflows/release.yaml', 'publish', true],
+  ['the publish job of Release.YML', '.github/workflows/Release.YML', 'publish', true],
+  ['the publish job of release-please.yml', '.github/workflows/release-please.yml', 'publish', true],
+  ['the publish job of a release.yml elsewhere', '.github/other/release.yml', 'publish', true],
+  ['the publish job of scorecard.yaml', SCORECARD, 'publish', true],
+  ['the publish job of codeql.yml', CODEQL, 'publish', true],
+  ['the publish job of ci.yml', CI, 'publish', false],
+  ['the publish job of mutation.yml', '.github/workflows/mutation.yml', 'publish', false],
+])('R5 gives the write permissions to no one else: %s', (_what, file, id, hostedOnly) => {
+  expect(lines(file, GOOD, publishJob(id, PUBLISH_WRITES))).toEqual([
+    `${file}: job "${id}": R5 permission contents: "write" is not allowed`,
+    `${file}: job "${id}": R5 permission ${PACKAGES}: "write" is not allowed`,
+    `${file}: job "${id}": R5 permission ${ATTESTATIONS}: "write" is not allowed`,
+    // id-token: write is allowed in every hosted-only file already (release, scorecard and CodeQL files), and in no other.
+    ...(hostedOnly ? [] : [`${file}: job "${id}": R5 permission id-token: "write" is not allowed`]),
+  ]);
+});
+
+test.each([
+  [`${PACKAGES}: read`, `${PACKAGES}: "read"`],
+  [`${ATTESTATIONS}: read`, `${ATTESTATIONS}: "read"`],
+  ['contents: none', 'contents: "none"'],
+  ['contents: Write', 'contents: "Write"'],
+  [`${PACKAGES}: Write`, `${PACKAGES}: "Write"`],
+  ['actions: write', 'actions: "write"'],
+  ['pull-requests: write', 'pull-requests: "write"'],
+  ['issues: write', 'issues: "write"'],
+  ['deployments: write', 'deployments: "write"'],
+  ['id-token: read', 'id-token: "read"'],
+])('R5 keeps every other permission of the publish job refused: %s', (permission, shown) => {
+  const job = publishJob('publish', `    permissions:\n      ${permission}\n`);
+  expect(lines(RELEASE, GOOD, job)).toEqual([`${RELEASE}: job "publish": R5 permission ${shown} is not allowed`]);
+});
+
+test('R5 refuses write-all in the publish job of release.yml: only the named permissions are written', () => {
+  expect(lines(RELEASE, GOOD, publishJob('publish', '    permissions: write-all\n'))).toEqual([
+    `${RELEASE}: job "publish": R5 permissions must be a mapping, found "write-all"`,
+  ]);
+});
+
+test('R5 keeps the write permissions out of the top level of release.yml, which the publish job does not widen', () => {
+  const job = publishJob('publish', PUBLISH_WRITES);
+  const top = `${RELEASE}: workflow: R5 top-level`;
+  expect(lines(RELEASE, 'permissions:\n  contents: write', job)).toEqual([
+    `${top} permissions need contents: read, found "write"`,
+    `${top} permission contents: "write" is not allowed`,
+  ]);
+  expect(lines(RELEASE, `permissions:\n  contents: read\n  ${PACKAGES}: write`, job)).toEqual([
+    `${top} permission ${PACKAGES}: "write" is not allowed`,
+  ]);
+  expect(lines(RELEASE, `permissions:\n  contents: read\n  ${ATTESTATIONS}: write`, job)).toEqual([
+    `${top} permission ${ATTESTATIONS}: "write" is not allowed`,
+  ]);
 });

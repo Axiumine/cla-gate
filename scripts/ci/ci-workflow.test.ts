@@ -9,7 +9,8 @@ import { expression, readText } from './lib/test-support.ts';
 import { checkWorkflow } from './lib/workflow-guard.ts';
 
 // Pins what docs/ci-runners.md promises about the CI workflows (.github/workflows/ci.yml, integration.yml, candidate.yml
-// and mutation.yml), beyond what the runner guard checks. Which job is in which stage is pinned in ci-stages.test.ts.
+// and mutation.yml, the four that release.yml calls), beyond what the runner guard checks. Which job is in which workflow, and
+// the order in which release.yml runs them, is pinned in ci-stages.test.ts.
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -49,8 +50,8 @@ function readYaml(file: string): unknown {
 // stryker.config.mjs and docs/quality-gates.md (Testing, Stryker), which have the arithmetic and the measurements.
 // `coverage-shard` is a matrix of four legs that each run a quarter of the suite (`vitest run --shard=i/4`): the whole suite
 // (26 000 tests) did not fit the 45 minutes of `coverage` on the slowest shared runner (2026-11-06), which is about four times
-// slower than the fastest, and a job cannot be given more than 60. A leg is meant to take 15 to 20 and has 40. `coverage`, the
-// required check, only merges the four reports (a checkout, an install and about a minute) and has 15.
+// slower than the fastest, and a job cannot be given more than 60. A leg is meant to take 15 to 20 and has 40. `coverage`
+// only merges the four reports (a checkout, an install and about a minute) and has 15.
 // `postgres` runs the real-Postgres files only (about 5 minutes, unmeasured on the runner) and has 30; `postgres-parity` runs
 // the rest of the server project on the LAN server (11 min 23 s in run 47944744399, 2026-12-08) and has 60.
 // `leaks` runs memlab on four screen scenarios (E18-S12), 5 to 10 minutes each on a loaded development machine on 2026-11-06,
@@ -80,7 +81,7 @@ const allSteps = [...jobs.values()].flatMap((job) => job.steps);
 function jobNamed(id: string) {
   const job = jobs.get(id);
   if (job === undefined) {
-    throw new Error(`no stage workflow has a job ${id}`);
+    throw new Error(`no CI workflow has a job ${id}`);
   }
   return job;
 }

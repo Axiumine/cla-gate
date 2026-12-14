@@ -49,7 +49,7 @@ function stubbedTools(failing: string, home: string) {
   return { env, ran };
 }
 
-/** A clone with the hook installed and one commit that is already on origin/dev (the state of a clone of the repository). */
+/** A clone with the hook installed and one commit that is already on origin/main (the state of a clone of the repository). */
 function setup(failing = 'nothing') {
   const remote = tempDir();
   const repo = tempDir();
@@ -67,7 +67,7 @@ function setup(failing = 'nothing') {
   git(repo, 'remote', 'add', 'origin', remote);
   const merged = commit('first');
   // Before the hook is installed, so that this push runs nothing.
-  git(repo, 'push', '--quiet', 'origin', `${merged}:refs/heads/dev`);
+  git(repo, 'push', '--quiet', 'origin', `${merged}:refs/heads/main`);
   // Only this hook: the commits the tests make must not run the pre-commit checks of the real file.
   execFileSync(LEFTHOOK, ['install', 'pre-push'], { cwd: repo, env, stdio: 'ignore' });
 
@@ -79,20 +79,20 @@ function setup(failing = 'nothing') {
   return { merged, commit, push, ran, onRemote };
 }
 
-test('git runs the hook: a push of new work to a branch runs the whole gate, through yarn gate', () => {
+test('git runs the hook: a push of new work to main, the only branch, runs the whole gate, through yarn gate', () => {
   const { commit, push, ran, onRemote } = setup();
   const work = commit('second');
-  const result = push([`${work}:refs/heads/feature`]);
+  const result = push([`${work}:refs/heads/main`]);
   expect(result.status, result.output).toBe(0);
   expect(ran()[0]).toBe('gate');
   expect(ran()).toEqual(expect.arrayContaining(['lint:biome', 'typecheck', 'lint:eslint', 'trivy', 'coverage']));
-  expect(onRemote('refs/heads/feature')).toBe(work);
+  expect(onRemote('refs/heads/main')).toBe(work);
 });
 
 test.each([
-  ['a commit that origin/dev already has, pushed to testing', 'refs/heads/testing'],
-  ['a commit that origin/dev already has, pushed to main', 'refs/heads/main'],
-  ['a commit that origin/dev already has, pushed to a tag', 'refs/tags/v1.0.0'],
+  ['a commit that origin/main already has, pushed to a branch', 'refs/heads/feature'],
+  ['a commit that origin/main already has, pushed to main again', 'refs/heads/main'],
+  ['a commit that origin/main already has, pushed to a release tag', 'refs/tags/v1.0.0'],
 ])('%s runs the gate: no push skips it', (_what, target) => {
   const { merged, push, ran } = setup();
   const result = push([`${merged}:${target}`]);

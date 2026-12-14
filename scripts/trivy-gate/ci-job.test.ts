@@ -42,8 +42,8 @@ const workflow = z
   .object({
     on: z
       .object({
-        push: z.unknown(),
-        // E20-S04: the manual run of the mutation job.
+        // release.yml calls this file for every pushed tag vX.Y.Z; a person may also run it by hand.
+        workflow_call: z.unknown(),
         workflow_dispatch: z.unknown(),
       })
       .strict(),
@@ -76,7 +76,6 @@ test('the steps are the standard Node and Yarn setup, then Trivy, its cache, and
     'Preflight (runner capabilities)',
     'Keep tool state in the runner temp directory',
     'Check out the repository',
-    'Require the stage branch',
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Restore the Yarn cache',
@@ -121,9 +120,8 @@ test('the install step spells out the exact version of mise.toml and a 64-digit 
   expect(variables).toEqual({ [VERSION_VARIABLE]: MISE_PIN, [SHA256_VARIABLE]: pinned });
 });
 
-test('the job is on the candidate stage: a push to testing or a run by hand, never a pull request, a schedule or a tag', () => {
-  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['push', 'workflow_dispatch']);
-  expect(workflow.on.push).toEqual({ branches: ['testing'] });
+test('the job runs when candidate.yml does: a release that calls it or a run by hand, never a pull request, a push, a schedule or a tag of its own', () => {
+  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['workflow_call', 'workflow_dispatch']);
 });
 
 test('a queued manual run is not replaced by a push, and a run in progress is never cancelled', () => {

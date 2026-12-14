@@ -2,8 +2,10 @@
 # Copyright (C) 2026 Giovanni Manzoni
 #
 # Git hooks (Lefthook v2). Installed by the root `postinstall` script (Yarn Berry never runs `prepare`).
-# docs/toolchain.md (Hook pipeline) has the hook pipeline table. Hooks are bypassable, so the workflows in
-# .github/workflows repeat every check and are the authority. `yarn gate` runs the `gate` hook below over the whole repo.
+# docs/toolchain.md (Hook pipeline) has the hook pipeline table. main is the only branch and these hooks are the gate of every
+# commit and every push; no pull request or branch push runs CI. Hooks are bypassable, so release.yml repeats every check
+# (and the slow ones the hooks do not run) for a pushed tag vX.Y.Z and publishes only when all are green.
+# `yarn gate` runs the `gate` hook below over the whole repo.
 #
 # Order is cheap and deterministic first, expensive last; `piped: true` stops at the first failing step.
 # `parallel` and `piped` cannot be combined on one level, hence the nested `group` for the independent checks.
@@ -40,8 +42,8 @@ pre-commit:
           - name: trivy
             run: yarn trivy:secrets
 
-# The push gate runs on every push. A promotion is a pull request merged on GitHub (CONTRIBUTING.md, Branches), so nothing is
-# pushed to testing or main from here. The job calls `yarn gate`, which is the same gate by hand.
+# The push gate runs on every push, to main and of a release tag alike. The job calls `yarn gate`, which is the same gate by
+# hand.
 pre-push:
   follow: true
   jobs:

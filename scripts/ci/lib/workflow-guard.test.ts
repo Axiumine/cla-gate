@@ -3,6 +3,7 @@
 
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
+import { isMapping } from './guard-types.ts';
 import { expression } from './test-support.ts';
 import { checkWorkflow, formatViolation } from './workflow-guard.ts';
 
@@ -235,12 +236,112 @@ test('R4 and R1 are both reported, once each', () => {
   ]);
 });
 
-test('R6 rejects a job that calls a reusable workflow and does not also report R1 or R4', () => {
-  const local = lines(CI, workflow({ job: '    uses: ./.github/workflows/other.yml' }));
-  const remote = lines(CI, workflow({ job: '    uses: owner/repo/.github/workflows/x.yml@main' }));
-  const expected = [`${CI}: job "build": R6 job-level uses (reusable workflows) is not supported by this guard`];
-  expect(local).toEqual(expected);
-  expect(remote).toEqual(expected);
+// R6 (release.yml): a job may call a reusable workflow, and only one of this directory.
+const R6_TAIL =
+  'job-level uses must name a workflow file of this directory (./.github/workflows/<name>.yml or .yaml, no @ref, no ..)';
+const calling = (uses: string, extra = '') => workflow({ job: `    uses: ${uses}\n${extra}` });
+/** What the report shows for the value of `uses:` in this YAML text. */
+function shownUses(text: string): string {
+  const parsed: unknown = parse(`uses: ${text}`);
+  return JSON.stringify(isMapping(parsed) ? parsed['uses'] : undefined);
+}
+const rejectedUses = (file: string, shown: string, id = 'build') =>
+  `${file}: job "${id}": R6 ${R6_TAIL}, found ${shown}`;
+
+test.each([
+  ['a name with a dot', './.github/workflows/ci.yml'],
+  ['one letter', './.github/workflows/a.yml'],
+  ['the .yaml extension', './.github/workflows/mutation.yaml'],
+  ['digits, underscore, hyphen and dots', './.github/workflows/My-flow_2.v1.yml'],
+  ['a name starting with a dot', './.github/workflows/.hidden.yml'],
+  ['a quoted value', '"./.github/workflows/integration.yml"'],
+])('R6 accepts a job that calls %s, in any file and on any runner policy', (_what, uses) => {
+  expect(lines(CI, calling(uses))).toEqual([]);
+  expect(lines(RELEASE, calling(uses))).toEqual([]);
+});
+
+test.each([
+  ['a workflow of another repository, pinned to a SHA', 'owner/repo/.github/workflows/x.yml@0123456789abcdef'],
+  ['a workflow of another repository without a ref', 'owner/repo/.github/workflows/x.yml'],
+  ['a workflow of this repository with a ref', './.github/workflows/x.yml@main'],
+  ['a workflow of this repository with a SHA', './.github/workflows/x.yml@0123456789abcdef'],
+  ['a path with a parent directory', './.github/workflows/../x.yml'],
+  ['a path that leaves the directory', './.github/workflows/../../x.yml'],
+  ['a name with two dots in a row', './.github/workflows/a..b.yml'],
+  ['a name that is only dots before the extension', './.github/workflows/..yml'],
+  ['a path without the leading ./', '.github/workflows/x.yml'],
+  ['a path under another prefix', 'owner/repo./.github/workflows/x.yml'],
+  ['a path under another directory', './.github/other/x.yml'],
+  ['a path that only looks like .github', './xgithub/workflows/x.yml'],
+  ['a path that only looks like workflows', './.github/workflowsx/x.yml'],
+  ['a file in a subdirectory', './.github/workflows/sub/x.yml'],
+  ['another extension', './.github/workflows/x.json'],
+  ['an upper-case extension', './.github/workflows/x.YML'],
+  ['a name that is only an extension', './.github/workflows/.yml'],
+  ['an extension without a dot', './.github/workflows/xyml'],
+  ['a space in the name', '"./.github/workflows/x y.yml"'],
+  ['a trailing newline', '"./.github/workflows/x.yml\\n"'],
+  ['an image', 'docker://alpine:3'],
+  ['an empty string', '""'],
+])('R6 rejects a job that calls %s', (_what, uses) => {
+  const shown = shownUses(uses);
+  expect(lines(CI, calling(uses))).toEqual([rejectedUses(CI, shown)]);
+  expect(lines(RELEASE, calling(uses))).toEqual([rejectedUses(RELEASE, shown)]);
+});
+
+test.each([
+  ['a number', '24', '24'],
+  ['a boolean', 'true', 'true'],
+  ['nothing', '', 'null'],
+  ['a list', '[./.github/workflows/x.yml]', '["./.github/workflows/x.yml"]'],
+  ['a mapping', '{ path: ./.github/workflows/x.yml }', '{"path":"./.github/workflows/x.yml"}'],
+])('R6 rejects a job-level uses that is %s, not a string', (_what, uses, shown) => {
+  expect(lines(CI, calling(uses))).toEqual([rejectedUses(CI, shown)]);
+});
+
+test('R6 names the job, and every calling job of a file is judged on its own', () => {
+  const text = [
+    'on: push',
+    'permissions:',
+    '  contents: read',
+    'jobs:',
+    '  good:',
+    '    uses: ./.github/workflows/ci.yml',
+    '  bad:',
+    '    uses: owner/repo/.github/workflows/x.yml@main',
+    '  worse:',
+    '    uses: ./.github/workflows/../x.yml',
+  ].join('\n');
+  expect(lines(CI, text)).toEqual([
+    rejectedUses(CI, '"owner/repo/.github/workflows/x.yml@main"', 'bad'),
+    rejectedUses(CI, '"./.github/workflows/../x.yml"', 'worse'),
+  ]);
+});
+
+test('a calling job gets no R1, R2, R4 or R7: it has no runs-on, no timeout-minutes and no container of its own', () => {
+  const uses = '    uses: ./.github/workflows/ci.yml\n    needs: [a, b]\n    with:\n      x: 1\n    secrets: inherit\n';
+  expect(lines(CI, workflow({ job: uses }))).toEqual([]);
+  // Even the fields that would be violations in an ordinary job: GitHub itself rejects them on a call.
+  const odd = `${uses}    runs-on: ubuntu-latest\n    timeout-minutes: 0\n    container: node:24\n    services:\n      db:\n        image: x\n`;
+  for (const file of [CI, RELEASE, '.github/workflows/mutation.yml']) {
+    expect(lines(file, workflow({ job: odd }))).toEqual([]);
+  }
+});
+
+test('a calling job is still held to R5: its permissions stay inside the allowed set', () => {
+  const uses = '    uses: ./.github/workflows/ci.yml\n';
+  expect(lines(CI, workflow({ job: `${uses}    permissions:\n      actions: read\n      contents: read\n` }))).toEqual(
+    [],
+  );
+  expect(lines(CI, workflow({ job: `${uses}    permissions:\n      contents: write\n` }))).toEqual([
+    `${CI}: job "build": R5 permission contents: "write" is not allowed`,
+  ]);
+  // R6 and R5 are both reported, R6 first.
+  const both = `    uses: owner/repo/.github/workflows/x.yml@v1\n    permissions: write-all\n`;
+  expect(lines(CI, workflow({ job: both }))).toEqual([
+    rejectedUses(CI, '"owner/repo/.github/workflows/x.yml@v1"'),
+    `${CI}: job "build": R5 permissions must be a mapping, found "write-all"`,
+  ]);
 });
 
 const R7_TAIL =
@@ -269,10 +370,7 @@ test.each([
   }
 });
 
-test('R7 does not look at steps, and R6 still wins for a job that calls a reusable workflow', () => {
+test('R7 does not look at steps', () => {
   const steps = '    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: echo container services';
   expect(lines(CI, workflow({ job: steps }))).toEqual([]);
-  expect(lines(CI, workflow({ job: '    uses: ./.github/workflows/other.yml\n    container: node:24' }))).toHaveLength(
-    1,
-  );
 });

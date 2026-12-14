@@ -7,7 +7,7 @@ import { usesProblems } from './uses.ts';
 
 // E20-S09: the contract of the workflow files. Every `uses:` is pinned by full commit SHA with a release comment (so
 // Dependabot can move the SHA and the comment together), and no workflow runs on `pull_request_target` (it hands a fork's pull
-// request a token with write access). The required jobs are judged in required.ts.
+// request a token with write access). The jobs that gate a release are judged in release.ts.
 
 const EXTENSION = /\.ya?ml$/;
 

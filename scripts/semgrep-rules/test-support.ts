@@ -55,15 +55,15 @@ export function repoText(file: string): string {
   return readText(path.join(ROOT, file));
 }
 
-// The three workflows of the stages (CONTRIBUTING.md, "Branches"): every pull request, every push to dev, every push to
-// testing. scripts/ci/ci-stages.test.ts pins which job is in which.
-const PR_WORKFLOW = '.github/workflows/ci.yml';
+// The four workflows that release.yml calls for a pushed tag (CONTRIBUTING.md, "Releases"): the checks that the git hooks do
+// not run. scripts/ci/ci-stages.test.ts pins which job is in which.
+const CI_WORKFLOW = '.github/workflows/ci.yml';
 export const INTEGRATION_WORKFLOW = '.github/workflows/integration.yml';
 export const CANDIDATE_WORKFLOW = '.github/workflows/candidate.yml';
 export const MUTATION_WORKFLOW = '.github/workflows/mutation.yml';
-/** The three stage workflows and the mutation gate, which belongs to no stage yet: every workflow whose jobs run the checks of the repository. */
+/** The four workflows that release.yml calls, the mutation gate last: every workflow whose jobs run the checks of the repository. */
 export const CI_WORKFLOWS: readonly string[] = [
-  PR_WORKFLOW,
+  CI_WORKFLOW,
   INTEGRATION_WORKFLOW,
   CANDIDATE_WORKFLOW,
   MUTATION_WORKFLOW,
@@ -151,11 +151,25 @@ const jobSchema = z.object({
   steps: z.array(stepSchema),
 });
 const workflowSchema = z.object({ jobs: z.record(z.string(), jobSchema) });
+// release.yml (CONTRIBUTING.md, "Releases"): a job that calls a reusable workflow has no steps, no runner and no name; the called
+// file's own jobs are read in their own file. Its other jobs may leave the name out: no branch requires a check by that name.
+const callingJobSchema = z.looseObject({ uses: z.string() });
+const anyJobSchema = z.union([
+  callingJobSchema.transform(() => undefined),
+  jobSchema.extend({ name: z.string().optional() }),
+]);
+const anyWorkflowSchema = z.object({ jobs: z.record(z.string(), anyJobSchema) });
 
-/** Every file directly inside .github/workflows, parsed. */
+/** Every file directly inside .github/workflows, parsed, without the jobs that only call a reusable workflow. */
 export function workflows() {
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows'));
-  return names.map((name) => ({ name, ...workflowSchema.parse(repoYaml(`.github/workflows/${name}`)) }));
+  return names.map((name) => {
+    const { jobs } = anyWorkflowSchema.parse(repoYaml(`.github/workflows/${name}`));
+    const own = Object.entries(jobs).filter(
+      (entry): entry is [string, NonNullable<(typeof entry)[1]>] => entry[1] !== undefined,
+    );
+    return { name, jobs: Object.fromEntries(own) };
+  });
 }
 
 /** The jobs of the CI workflows as `[id, job]`, in the order of `CI_WORKFLOWS` and of each file. */

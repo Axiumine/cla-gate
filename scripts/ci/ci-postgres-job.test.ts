@@ -10,7 +10,7 @@ import { withoutLanSecret } from '../semgrep-rules/test-support.ts';
 import { STALE_AFTER_SECONDS } from './lib/ci-database.ts';
 import { expression, findOnPath, readText, writeExecutable } from './lib/test-support.ts';
 
-// The real-Postgres jobs: `postgres` of .github/workflows/integration.yml (the required check of `testing`), and
+// The real-Postgres jobs: `postgres` of .github/workflows/integration.yml, and
 // `postgres-parity` and `server-soak` of candidate.yml. They use the shared LAN server with the one secret of the shared
 // runners, so where that secret goes is pinned here, line by line. What each run does is pinned in
 // lib/postgres-tests-cli.test.ts.
@@ -59,11 +59,11 @@ const ROLE_TESTS = 'Role tests against the container';
 const STOP = 'Remove the PostgreSQL container';
 const CONTROL = 'Positive control (the soak must fail on a leak, pass without one and report an error)';
 const SOAK = 'Server memory soak on the LAN server, with pg-boss';
-// Each job, its workflow, its stage branch and the steps that follow the install.
+// Each job, its workflow and the steps that follow the install.
 const LAN_JOBS = [
-  ['postgres', 'integration.yml', 'refs/heads/dev', [PREPARE, LAN_TESTS]],
-  ['postgres-parity', 'candidate.yml', 'refs/heads/testing', [PREPARE, PARITY_TESTS]],
-  ['server-soak', 'candidate.yml', 'refs/heads/testing', [CONTROL, PREPARE, SOAK]],
+  ['postgres', 'integration.yml', [PREPARE, LAN_TESTS]],
+  ['postgres-parity', 'candidate.yml', [PREPARE, PARITY_TESTS]],
+  ['server-soak', 'candidate.yml', [CONTROL, PREPARE, SOAK]],
 ] as const;
 
 test('only the jobs of the LAN server use the environment ci-postgres, and no other job has an environment', () => {
@@ -117,28 +117,25 @@ test('the secret scan forgives those two lines in those jobs and nothing else', 
   }
 });
 
-test.each(LAN_JOBS)(
-  '%s runs on the shared self-hosted runner of the LAN, on its stage branch, and cannot be skipped',
-  (id, file, ref) => {
-    const job = jobNamed(id);
-    expect(job['name']).toBe(id);
-    expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'cla-ci']);
-    expect(job['needs']).toBeUndefined();
-    expect(job['if']).toBeUndefined();
-    expect(job['strategy']).toBeUndefined();
-    expect(job['continue-on-error']).toBeUndefined();
-    expect(job['permissions']).toBeUndefined();
-    expect(job.steps.filter((step) => step['continue-on-error'] !== undefined)).toEqual([]);
-    expect(job.steps.find((step) => step.name === 'Require the stage branch')?.env).toEqual({ STAGE_REF: ref });
-    expect(jobs.filter((each) => each.id === id).map((each) => each.file)).toEqual([file]);
-  },
-);
+test.each(LAN_JOBS)('%s runs on the shared self-hosted runner of the LAN and cannot be skipped', (id, file) => {
+  const job = jobNamed(id);
+  expect(job['name']).toBe(id);
+  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'cla-ci']);
+  expect(job['needs']).toBeUndefined();
+  expect(job['if']).toBeUndefined();
+  expect(job['strategy']).toBeUndefined();
+  expect(job['continue-on-error']).toBeUndefined();
+  expect(job['permissions']).toBeUndefined();
+  expect(job.steps.filter((step) => step['continue-on-error'] !== undefined)).toEqual([]);
+  expect(job.steps.find((step) => step.name === 'Require the stage branch')).toBeUndefined();
+  expect(jobs.filter((each) => each.id === id).map((each) => each.file)).toEqual([file]);
+});
 
-// The install scripts and everything before them never see the secret, and the stage guard comes first.
-test.each(LAN_JOBS)('%s prepares the server after the install and before what uses it', (id, _file, _ref, after) => {
+// The install scripts and everything before them never see the secret: the job installs first, and only then prepares the server.
+test.each(LAN_JOBS)('%s prepares the server after the install and before what uses it', (id, _file, after) => {
   const names = jobNamed(id).steps.map((step) => step.name);
   const install = names.indexOf('Install dependencies');
-  expect(install).toBeGreaterThan(names.indexOf('Require the stage branch'));
+  expect(install).toBeGreaterThan(names.indexOf('Check out the repository'));
   expect(names.slice(install + 1, install + 1 + after.length)).toEqual(after);
 });
 
@@ -149,8 +146,8 @@ test('server-soak proves that the soak can fail before it runs it, without the s
   expect(steps.filter((step) => step.if !== undefined)).toEqual([]);
 });
 
-// `postgres-parity` is a required check of `main`: a step with a condition could be left out and the job would still be green.
-// That it fails without the secret is pinned in lib/postgres-tests-cli.test.ts, and on another ref in ci-stages.test.ts.
+// `postgres-parity` gates a release: a step with a condition could be left out and the job would still be green.
+// That it fails without the secret is pinned in lib/postgres-tests-cli.test.ts.
 test('no step of postgres-parity has a condition, so it cannot be green without running its tests', () => {
   expect(jobNamed('postgres-parity').steps.filter((step) => step.if !== undefined)).toEqual([]);
 });

@@ -30,16 +30,16 @@ test('the job is named container, runs on the shared self-hosted runners and may
   expect(job['timeout-minutes']).toBe(15);
 });
 
-test('the job is informative: it waits for no job and no job waits for it, so it cannot hold up a required check', () => {
+test('the job stands alone: it waits for no job and no job waits for it (release.yml waits for the whole workflow)', () => {
   expect(job.needs).toBeUndefined();
   expect(ciText).not.toMatch(/needs:.*\bcontainer\b/);
   expect(ciText).not.toMatch(/- container$/m);
 });
 
-test('the job runs on every push to dev and on no pull request: no condition keeps it away', () => {
+test('the job runs whenever integration.yml does, a release or a run by hand, and on no pull request or push: no condition keeps it away', () => {
   expect(job.if).toBeUndefined();
-  expect(ciText).toMatch(/^on:\n {2}push:\n {4}branches: \[dev\]\n/m);
-  expect(ciText).not.toMatch(/^ {2}pull_request:/m);
+  expect(ciText).toMatch(/^ {2}workflow_call:$/m);
+  expect(ciText).not.toMatch(/^ {2}(?:pull_request|push):/m);
 });
 
 test('the job starts with the preflight (a Docker daemon and Compose v2) and keeps tool state in the runner temp directory', () => {
@@ -98,10 +98,8 @@ test('the job has no container, no services, no permissions, no environment of i
   expect(job.permissions).toBeUndefined();
   expect(job.env).toBeUndefined();
   expect(job.steps.filter((step) => step['continue-on-error'] !== undefined)).toEqual([]);
-  // The one step with an environment of its own is the guard of the stage branch (ci-stages.test.ts pins it).
-  expect(job.steps.filter((step) => step.env !== undefined).map((step) => step.name)).toEqual([
-    'Require the stage branch',
-  ]);
+  // No step has an environment of its own: the job needs none (the old guard of the stage branch is gone with the stages).
+  expect(job.steps.filter((step) => step.env !== undefined).map((step) => step.name)).toEqual([]);
   expect(text).not.toMatch(/^ +(container|services|ports):/m);
   expect(text).not.toContain('secrets.');
   expect(text).not.toContain('--publish');

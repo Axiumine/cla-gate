@@ -89,6 +89,17 @@ test('local actions are exempt, with or without a comment', () => {
   expect(workflowProblems(FILE, workflow)).toEqual([]);
 });
 
+test('a job that calls a workflow of this repository (release.yml does) needs no pin, with or without a comment', () => {
+  const local = workflowWithJobs(
+    'push',
+    '  call:',
+    '    uses: ./.github/workflows/ci.yml',
+    '  other:',
+    '    uses: ./.github/workflows/mutation.yml # note',
+  );
+  expect(workflowProblems(FILE, local)).toEqual([]);
+});
+
 test('a uses value that is not a string is reported as an empty reference', () => {
   const workflow = workflowWithSteps('uses: { name: checkout }');
   expect(workflowProblems(FILE, workflow)).toEqual([`${FILE}: job "build" step 1: uses "" ${NOT_PINNED}`]);

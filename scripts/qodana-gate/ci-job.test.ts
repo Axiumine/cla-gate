@@ -17,9 +17,9 @@ import {
 } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
 
-// E20-S08: the `qodana` job of .github/workflows/candidate.yml. The job is a required check of main that fails closed: a
+// E20-S08: the `qodana` job of .github/workflows/candidate.yml. The job is a check of every release that fails closed: a
 // missing token is red, never skipped. It waits for no job and has no condition (a job that needs another is skipped when that
-// one fails, and a skipped required check counts as a pass), and no step but the SARIF upload is conditional. The step with
+// one fails, and a skipped job counts as a pass), and no step but the SARIF upload is conditional. The step with
 // shell logic runs for real in bash (token-gate.test.ts); here are the job's place in the runner policy (docs/ci-runners.md),
 // its steps, its pins and the one place where a secret may appear.
 
@@ -58,7 +58,7 @@ test('the job is named qodana, waits for no job, runs on GitHub-hosted ubuntu-24
 test('the job asks for contents: read and nothing else, has no condition and no job-level variable', () => {
   expect(job.permissions).toEqual({ contents: 'read' });
   expect(ciText).toMatch(/^permissions:\n {2}contents: read\n/m);
-  // A required job that is skipped counts as a pass for branch protection: with no `needs` and no `if` nothing can skip it,
+  // A job that is skipped counts as a pass for the workflow that calls it: with no `needs` and no `if` nothing can skip it,
   // and scripts/ci-contract keeps it so.
   expect(job.if).toBeUndefined();
   expect(job.env).toBeUndefined();
@@ -80,17 +80,16 @@ test('the runner guard accepts candidate.yml, whose one GitHub-hosted job is qod
   expect(hosted.map(([id]) => id)).toEqual(['qodana']);
 });
 
-test('only the candidate stage runs Qodana: no pull request, and so no fork, ever reaches the job or its secret', () => {
+test('only a release or a run by hand runs Qodana: no pull request, and so no fork, ever reaches the job or its secret', () => {
   expect(ciJobs().filter(([id]) => id === 'qodana')).toHaveLength(1);
-  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['push', 'workflow_dispatch']);
-  expect(workflow.on['push']).toEqual({ branches: ['testing'] });
+  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['workflow_call', 'workflow_dispatch']);
+  expect(workflow.on['workflow_call']).toEqual({ secrets: { QODANA_TOKEN: { required: true } } });
 });
 
 test('the steps are the token gate, the standard setup, the scan and the SARIF upload, in that order', () => {
   expect(job.steps.map((each) => each.name)).toEqual([
     GATE,
     'Check out the repository',
-    'Require the stage branch',
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Install dependencies',
@@ -169,12 +168,7 @@ test('QODANA_TOKEN is read in two places only, the gate and the scan, and beside
   expect(uses).toEqual(['QODANA_TOKEN', 'QODANA_TOKEN']);
   expect(step(GATE).env).toEqual({ HAS_TOKEN: expression("secrets.QODANA_TOKEN != ''") });
   expect(step(SCAN).env).toEqual({ QODANA_TOKEN: expression('secrets.QODANA_TOKEN') });
-  // The third step with an environment is the guard of the stage branch (scripts/ci/ci-stages.test.ts), which holds no secret.
-  expect(job.steps.filter((each) => each.env !== undefined).map((each) => each.name)).toEqual([
-    GATE,
-    'Require the stage branch',
-    SCAN,
-  ]);
+  expect(job.steps.filter((each) => each.env !== undefined).map((each) => each.name)).toEqual([GATE, SCAN]);
 });
 
 test('the jobs on the shared runners see no secret but the LAN database URL: the CI workflows without it and the qodana job have none', () => {
@@ -207,24 +201,32 @@ test('the helper that cuts the job out stops at the next job, or at the end of t
   expect(withoutQodanaJob('jobs:\n  a:\n    x: 1\n')).toBe('jobs:\n  a:\n    x: 1\n');
 });
 
-test('the workflow comment records why the job is GitHub-hosted, and that it is a required check that fails closed', () => {
+test('the workflow comment records why the job is GitHub-hosted, and that it is a check of every release that fails closed', () => {
   const header = ciText.slice(0, ciText.indexOf('\nname: Candidate'));
   expect(header).toContain('`qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN)');
-  expect(header).toContain('`leaks` are the exact job names that `main` requires');
+  expect(header).toContain('release.yml calls this file');
   const comment = ciText.slice(ciText.lastIndexOf('# E20-S08: Qodana'), ciText.indexOf('\n  qodana:\n'));
-  expect(comment).toContain('a required check of `main` that fails closed');
+  expect(comment).toContain('a check of every release that fails closed');
+  expect(comment).toContain('which release.yml hands to this file');
   expect(comment).toContain('It runs on a GitHub-hosted runner');
-  expect(comment).toContain('a skipped job counts as a pass for a required check');
+  expect(comment).toContain('a skipped job counts as a pass, which would make the gate fake');
   expect(comment).toContain('has no `needs` and no `if`');
   // The old wording said the opposite: an optional check that a missing token skips and leaves green.
-  for (const old of ['optional', 'never a required check', 'maintainer-side', 'ends green', 'never blocked']) {
+  for (const old of [
+    'optional',
+    'never a required check',
+    'maintainer-side',
+    'ends green',
+    'never blocked',
+    'required check',
+  ]) {
     expect(comment).not.toContain(old);
   }
 });
 
-test('qodana.yaml says the same: a required check that fails closed, never skipped', () => {
+test('qodana.yaml says the same: a check of every release that fails closed, never skipped', () => {
   const text = repoText('qodana.yaml');
-  expect(text).toContain('Qodana is a required check that fails closed');
+  expect(text).toContain('Qodana is a check of every release that fails closed');
   expect(text).toContain('never skipped');
   expect(text).not.toMatch(/optional|never a required check|skips itself/);
 });
