@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 //
-// What must be true of the shared LAN server before a job of CI uses it: PostgreSQL 18, a CI role that cannot harm it, a
+// What must be true of the shared LAN server before a job of CI uses it: PostgreSQL 19, a CI role that cannot harm it, a
 // runtime role `cla_app` that cannot log in, and a CI role that does not inherit it (docs/ci-runners.md, The LAN PostgreSQL
 // server).
 import { z } from 'zod';
@@ -38,8 +38,8 @@ const factsSchema = z.tuple([
 /** Throws for a server or a role that CI must not use, and returns the version of the server otherwise. */
 export async function checkServer(admin: Admin): Promise<string> {
   const [facts] = factsSchema.parse((await admin.query(FACTS)).rows);
-  if (facts.number < 180_000 || facts.number >= 190_000) {
-    throw new Error(`the server is PostgreSQL ${printable(facts.version)}, the tests need PostgreSQL 18`);
+  if (facts.number < 190_000 || facts.number >= 200_000) {
+    throw new Error(`the server is PostgreSQL ${printable(facts.version)}, the tests need PostgreSQL 19`);
   }
   if (facts.rolsuper || facts.rolcreaterole) {
     throw new Error('the role of CI_DATABASE_URL may change roles (superuser or CREATEROLE): use the CI role');

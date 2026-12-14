@@ -343,7 +343,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # The ordinary server tests on a real PostgreSQL 18 server, so a difference between it and PGlite, or between the PGlite
+  # The ordinary server tests on a real PostgreSQL 19 server, so a difference between it and PGlite, or between the PGlite
   # driver and node-postgres, shows up before a release. A release check: no condition on the job or a step, and it fails
   # without the secret or when the server does not answer. It runs the `server` project without the files
   # that `postgres` (integration.yml) already ran on this commit (`yarn ci:postgres-tests parity`), so no test runs on both

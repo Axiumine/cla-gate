@@ -35,8 +35,8 @@ test('the project is cla-gate and the services are postgres, migrate, app and th
   ]);
 });
 
-test('postgres is the 18 image with its admin password from a secret file, and publishes no port', () => {
-  expect(postgres.image).toBe('postgres:18');
+test('postgres is the 19 image with its admin password from a secret file, and publishes no port', () => {
+  expect(postgres.image).toBe('postgres:19');
   expect(postgres.environment?.['POSTGRES_PASSWORD_FILE']).toBe('/run/secrets/db_admin_password');
   expect(postgres.ports).toBeUndefined();
   expect(postgres.restart).toBe('unless-stopped');

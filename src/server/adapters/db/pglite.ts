@@ -14,7 +14,7 @@ import { INT8_OID, parseInt8 } from './int8.ts';
 import { PgliteDriver } from './pglite/driver.ts';
 import type { Database } from './schema.ts';
 
-// PGlite (Postgres 18 compiled to WASM) is the database of the unit tests and is never used in production, so this
+// PGlite (Postgres 19 compiled to WASM) is the database of the unit tests and is never used in production, so this
 // file and the pglite/ folder are outside the build (tsconfig.server.json) and Knip's production project. There is no maintained Kysely
 // dialect that fits: kysely-pglite-dialect sends every statement through the extended protocol, which rejects the
 // multi-statement scripts migrations are made of. This one sends parameterless statements through `exec` (the
@@ -61,7 +61,7 @@ export async function pgliteDatabase(client: PGlite): Promise<Kysely<Database>> 
   return db;
 }
 
-/** A fresh in-memory Postgres 18, ready for queries. `destroy()` on the returned Kysely closes it. */
+/** A fresh in-memory Postgres 19, ready for queries. `destroy()` on the returned Kysely closes it. */
 export function openPgliteDatabase(): Promise<Kysely<Database>> {
   return pgliteDatabase(createPgliteClient());
 }

@@ -5,9 +5,9 @@ import { LOOPBACK } from './ports.ts';
 
 /**
  * Tag and digest: the tag documents the major version, the digest pins the image. Bump both together, ideally with the
- * PGlite pin in package.json (PGlite 0.5.14 is PostgreSQL 18.6).
+ * PGlite pin in package.json (PGlite 0.6.3 is PostgreSQL 19.0).
  */
-export const POSTGRES_IMAGE = 'postgres:18@sha256:3a4264520e121176619f54ff867d12774bc81e95e7b84db58d63bccdb6144b81';
+export const POSTGRES_IMAGE = 'postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e';
 
 /**
  * Every container name this helper creates starts with `cla-pg-` and carries the label `cla-gate.ci=postgres`, so a

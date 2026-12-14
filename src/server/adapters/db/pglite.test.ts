@@ -20,10 +20,10 @@ async function open(): Promise<Kysely<Database>> {
 const count = async (db: Kysely<Database>): Promise<number> =>
   (await sql<{ n: number }>`select count(*)::int as n from scratch`.execute(db)).rows[0]?.n ?? -1;
 
-test('it is Postgres 18', async () => {
+test('it is Postgres 19', async () => {
   const db = await open();
   const { rows } = await sql<{ v: string }>`select current_setting('server_version_num') as v`.execute(db);
-  expect(rows[0]?.v.slice(0, 2)).toBe('18');
+  expect(rows[0]?.v.slice(0, 2)).toBe('19');
 });
 
 test('parameterised statements bind their parameters and report affected rows', async () => {

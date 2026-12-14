@@ -20,7 +20,7 @@ The image is built on your server from the checkout. It is never downloaded from
 
 | Service | What it does |
 |---|---|
-| `postgres` | PostgreSQL 18. On the first start of an empty volume it creates the database `cla`, the roles `cla_owner` and `cla_app` and the `pgboss` schema, with the passwords from `secrets/`. Not reachable from outside the stack |
+| `postgres` | PostgreSQL 19. On the first start of an empty volume it creates the database `cla`, the roles `cla_owner` and `cla_app` and the `pgboss` schema, with the passwords from `secrets/`. Not reachable from outside the stack |
 | `migrate` | Runs once and stops: applies the SQL migrations and creates the job queues, as `cla_owner`. If it fails, `app` does not start |
 | `app` | The server and the web app on one origin. It holds the `cla_app` credential, never the owner's. It listens on `127.0.0.1:3000` of the host by default |
 | `caddy` | Only with the profile `tls`: the reverse proxy that gets and renews the certificate ([reverse-proxy.md](reverse-proxy.md)) |

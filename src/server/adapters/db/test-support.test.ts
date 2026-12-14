@@ -13,12 +13,12 @@ import {
 } from './test-support.ts';
 
 // E20-S03: an image or a PGlite pin that drifts to another major version fails here, on both drivers.
-test('a test database is Postgres 18 (180000 up to 189999), on PGlite and on the real server of the CI postgres job', async () => {
+test('a test database is Postgres 19 (190000 up to 199999), on PGlite and on the real server of the CI postgres job', async () => {
   const { kind, db } = await emptyTestDatabase();
   const { rows } = await sql<{ server_version_num: string }>`show server_version_num`.execute(db);
   const version = Number(rows[0]?.server_version_num);
-  expect(version).toBeGreaterThanOrEqual(180_000);
-  expect(version).toBeLessThan(190_000);
+  expect(version).toBeGreaterThanOrEqual(190_000);
+  expect(version).toBeLessThan(200_000);
   expect(kind).toBe(realPostgres ? 'postgres' : 'pglite');
 });
 

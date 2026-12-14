@@ -18,7 +18,7 @@ export interface CliDeps extends DevDeps {
 
 const USAGE = [
   'usage: db <command>',
-  '  up                    start PostgreSQL 18 on a random free 127.0.0.1 port (yarn db:up)',
+  '  up                    start PostgreSQL 19 on a random free 127.0.0.1 port (yarn db:up)',
   '  url [app|owner]       print the connection pieces, or one bare URL (yarn db:url)',
   '  down [--volumes]      stop and remove the container; --volumes also deletes the data (yarn db:down)',
   '  run <app|owner> -- <command...>   run a command with DATABASE_URL (app) or MIGRATION_DATABASE_URL (owner) set;',
@@ -47,7 +47,7 @@ const up: Handler = async (args, { root, deps, io }) => {
     return undefined;
   }
   const port = await databaseUp(deps, root);
-  io.out(`PostgreSQL 18 is up on 127.0.0.1:${port} (yarn db:url prints the connection strings)`);
+  io.out(`PostgreSQL 19 is up on 127.0.0.1:${port} (yarn db:url prints the connection strings)`);
   return 0;
 };
 

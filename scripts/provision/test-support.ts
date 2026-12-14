@@ -132,7 +132,7 @@ export function sandbox(fake: FakePsql = {}): Sandbox {
         .some((line) => line.startsWith('psql ')),
     env: {
       FAKE_LOG: log,
-      FAKE_PSQL_VERSION: fake.version ?? '18.6 (Debian 18.6-1.pgdg13+2)',
+      FAKE_PSQL_VERSION: fake.version ?? '19.0 (Debian 19.0-2.pgdg13+1)',
       FAKE_PSQL_STATUS: String(fake.status ?? 0),
       FAKE_PSQL_STDOUT: fake.stdout ?? '',
       FAKE_PSQL_STDERR: fake.stderr ?? '',

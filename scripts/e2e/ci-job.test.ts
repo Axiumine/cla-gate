@@ -62,7 +62,7 @@ test('the steps are the standard setup, the build, both containers, the tests, t
     'Restore the Yarn cache',
     'Install dependencies',
     'Build (the server the tests start)',
-    'Start PostgreSQL 18 (random free loopback port)',
+    'Start PostgreSQL 19 (random free loopback port)',
     'Migrate the database',
     'Playwright tests in the pinned container',
     BYTE_STABLE,
@@ -75,7 +75,7 @@ test('the steps are the standard setup, the build, both containers, the tests, t
 test('dependencies install without scripts, the server is built, the database is started and migrated, then the tests run in the image', () => {
   expect(step('Install dependencies').run).toBe('yarn install --immutable --mode=skip-build');
   expect(step('Build (the server the tests start)').run).toBe('yarn build');
-  expect(step('Start PostgreSQL 18 (random free loopback port)').run).toBe('yarn ci:postgres start');
+  expect(step('Start PostgreSQL 19 (random free loopback port)').run).toBe('yarn ci:postgres start');
   expect(step('Migrate the database').run).toBe('yarn db:migrate');
   expect(step('Migrate the database').env).toEqual({ MIGRATION_DATABASE_URL: expression('env.DATABASE_URL') });
   expect(step('Playwright tests in the pinned container').run).toBe('yarn ci:e2e run yarn e2e');

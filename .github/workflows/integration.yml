@@ -41,7 +41,7 @@ env:
 
 jobs:
   # The tests that PGlite cannot run (lock waits, races between connections, pg-boss, a backend that dies, the roles) against
-  # real PostgreSQL 18 servers. A release check, one job under the exact name `postgres`, with no `needs` and
+  # real PostgreSQL 19 servers. A release check, one job under the exact name `postgres`, with no `needs` and
   # no `if`. The ordinary database tests are not here: `coverage` runs them on PGlite (the pre-push gate and ci.yml), and
   # `postgres-parity` (candidate.yml) runs them on a real server once per candidate. scripts/ci/lib/real-postgres-files.ts
   # picks the files by what they use, so no list is written by hand.
@@ -135,7 +135,7 @@ jobs:
         run: yarn ci:postgres-tests lan
         env:
           DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
-      - name: Start PostgreSQL 18 (random free loopback port)
+      - name: Start PostgreSQL 19 (random free loopback port)
         run: yarn ci:postgres start
       # The container name comes from the start step, never from the event. psql runs inside that container, over the
       # socket the official image trusts, so no password is involved.
@@ -161,7 +161,7 @@ jobs:
         if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
         run: yarn ci:postgres stop
 
-  # Browser tests (E20-S06), `yarn e2e` against the built server on a migrated PostgreSQL 18. A release check.
+  # Browser tests (E20-S06), `yarn e2e` against the built server on a migrated PostgreSQL 19. A release check.
   # There is no job-level `container:`
   # and no `services:` (docs/ci-runners.md, rule R7): scripts/ci/postgres.ts starts the database and scripts/ci/e2e.ts starts
   # the pinned Playwright image, both from `run:` steps, with per-run names, a random free loopback port, and a cleanup step
@@ -251,7 +251,7 @@ jobs:
         run: yarn install --immutable --mode=skip-build
       - name: Build (the server the tests start)
         run: yarn build
-      - name: Start PostgreSQL 18 (random free loopback port)
+      - name: Start PostgreSQL 19 (random free loopback port)
         run: yarn ci:postgres start
       # The owner URL is the one the start step exported: the container's own superuser, in a database that exists for minutes.
       - name: Migrate the database

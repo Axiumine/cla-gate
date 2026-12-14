@@ -53,7 +53,7 @@ const SECRET = expression('secrets.CI_DATABASE_URL');
 const PREPARE = 'Prepare the LAN PostgreSQL server (mask, version, leftovers)';
 const LAN_TESTS = 'Real-Postgres tests on the LAN server';
 const PARITY_TESTS = 'Server tests on the LAN server, one database per worker';
-const START = 'Start PostgreSQL 18 (random free loopback port)';
+const START = 'Start PostgreSQL 19 (random free loopback port)';
 const SUMMARY = 'Record the server version in the job summary';
 const ROLE_TESTS = 'Role tests against the container';
 const STOP = 'Remove the PostgreSQL container';
@@ -222,7 +222,7 @@ function readIfThere(file: string): string {
 }
 
 test('the summary step asks the container of this run for select version() and writes it to the job summary', () => {
-  const version = 'PostgreSQL 18.6 (stub) on x86_64-pc-linux-gnu';
+  const version = 'PostgreSQL 19.0 (stub) on x86_64-pc-linux-gnu';
   const { code, out, summary, calls } = runSummary({ code: 0, stdout: version });
   expect(code).toBe(0);
   expect(out).toBe(`${version}\n`);

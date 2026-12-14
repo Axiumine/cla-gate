@@ -167,7 +167,7 @@ const LAN_ENV = { CI_DATABASE_URL: 'postgres://cla_ci:pw@db.invalid/postgres' };
 
 test('lan prepares the server that CI_DATABASE_URL names, with no docker', async () => {
   const runtime = { runtime_login: false, runtime_inherited: false };
-  const facts = { number: 180_000, version: '18.0', rolsuper: false, rolcreaterole: false, ...runtime };
+  const facts = { number: 190_000, version: '19.0', rolsuper: false, rolcreaterole: false, ...runtime };
   const admin = fakeServer([], (statement) => {
     if (statement.includes('server_version_num')) {
       return [facts];
@@ -177,7 +177,7 @@ test('lan prepares the server that CI_DATABASE_URL names, with no docker', async
   const { deps, docker } = cliDeps();
   const { io, out } = collectIo();
   expect(await runPostgresCli(['lan'], LAN_ENV, io, { ...deps, connect: () => Promise.resolve(admin) })).toBe(0);
-  expect(out).toEqual(['the LAN server answers: PostgreSQL 18.0', 'sweep: 0 leftover database(s) dropped']);
+  expect(out).toEqual(['the LAN server answers: PostgreSQL 19.0', 'sweep: 0 leftover database(s) dropped']);
   expect(docker.calls).toEqual([]);
 });
 
