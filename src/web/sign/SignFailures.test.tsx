@@ -94,7 +94,7 @@ test.each([
   [403, 'csrf_invalid', messages['errors.csrf_invalid']],
 ])('%i %s is the error state with the request id, and the typed values stay', async (status, code, message) => {
   const { calls } = await sendOnce({ sign: failure(status, code) });
-  const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
+  const alert = await screen.findByRole('alert');
   expect(within(alert).getByText(message)).toBeInTheDocument();
   expect(within(alert).getByText('req-00000001')).toBeInTheDocument();
   // A refused CSRF token is the one refusal the client answers by sending the request once more (client-csrf.test.ts).
