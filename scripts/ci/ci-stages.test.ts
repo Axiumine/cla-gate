@@ -105,7 +105,15 @@ const REQUIRED = [
   { branch: 'main', checks: ['semgrep', 'trivy', 'qodana', 'leaks', 'postgres-parity'], from: ['candidate.yml'] },
 ];
 
-test.each(REQUIRED)('every check that $branch requires is a job of its stage that cannot be skipped', (stage) => {
+// The source check of a promotion is no stage: it judges the pull request itself, and both promotion targets require it.
+const PROMOTION_CHECK = 'promotion-source';
+const PROTECTED = REQUIRED.map((stage) =>
+  stage.branch === 'dev'
+    ? stage
+    : { ...stage, checks: [...stage.checks, PROMOTION_CHECK], from: [...stage.from, `${PROMOTION_CHECK}.yml`] },
+);
+
+test.each(PROTECTED)('every check that $branch requires is a job of its stage that cannot be skipped', (stage) => {
   const workflows = stage.from.map((name) => ({ file: file(name), text: repoText(file(name)) }));
   expect(requiredChecksProblems(workflows, stage.checks)).toEqual([]);
 });
@@ -113,7 +121,7 @@ test.each(REQUIRED)('every check that $branch requires is a job of its stage tha
 test('CLAUDE.md lists exactly those required checks, and no name is required twice', () => {
   const all = REQUIRED.flatMap((stage) => stage.checks);
   expect(new Set(all).size).toBe(all.length);
-  expect(requiredJobNames(repoText('CLAUDE.md'))).toEqual(all);
+  expect(requiredJobNames(repoText('CLAUDE.md'))).toEqual([...all, PROMOTION_CHECK]);
 });
 
 // `postgres-parity` is required of `main` by the maintainer's decision of 2026-12-07, before it has proved stable.
@@ -202,29 +210,81 @@ test.each(STAGE_BRANCHES)('the guard of %s is red when the runner gives no ref a
 
 // --------------------------------------------------------------------------- the maintainer commands
 
-const contexts = z.object({ strict: z.boolean(), contexts: z.array(z.string()) });
-// PATCH writes the checks alone, PUT the whole protection of a branch.
-const protection = z.union([
-  contexts,
-  z.object({ required_status_checks: contexts }).transform((all) => all.required_status_checks),
-]);
+const rule = z.object({ type: z.string(), parameters: z.record(z.string(), z.unknown()).optional() });
+const ruleset = z.object({
+  name: z.string(),
+  target: z.literal('branch'),
+  enforcement: z.literal('active'),
+  bypass_actors: z.array(z.unknown()),
+  conditions: z.object({ ref_name: z.object({ include: z.array(z.string()), exclude: z.array(z.string()) }) }),
+  rules: z.array(rule),
+});
+const pullRequest = z.object({
+  allowed_merge_methods: z.array(z.string()),
+  required_approving_review_count: z.number(),
+  required_review_thread_resolution: z.boolean(),
+});
+const statusChecks = z.object({
+  strict_required_status_checks_policy: z.boolean(),
+  required_status_checks: z.array(z.object({ context: z.string(), integration_id: z.number() })),
+});
+/** The app id of GitHub Actions: a required check that only Actions may report. */
+const ACTIONS = 15_368;
 
-/** What the commands of CONTRIBUTING.md write for each branch: the body of each `gh api` call on its protection. */
-function maintainerCommands() {
-  const parts = repoText('CONTRIBUTING.md').split("--input - <<'JSON'\n");
-  return parts.slice(1).flatMap((body, index) => {
-    const before = parts.at(index) ?? '';
-    const command = before.slice(before.lastIndexOf('\n') + 1);
-    const branch = /branches\/(\w+)\/protection/.exec(command)?.[1];
-    const json: unknown = branch === undefined ? undefined : JSON.parse(body.slice(0, body.indexOf('JSON')));
-    return branch === undefined ? [] : [{ branch, ...protection.parse(json) }];
-  });
+/** The body of each `gh api -X POST …/rulesets` of CONTRIBUTING.md that requires status checks. */
+function maintainerRulesets() {
+  return repoText('CONTRIBUTING.md')
+    .split("gh api -X POST repos/Axiumine/cla-gate/rulesets --input - <<'JSON'\n")
+    .slice(1)
+    .map((body): unknown => JSON.parse(body.slice(0, body.indexOf('JSON'))))
+    .filter((json) =>
+      z
+        .object({ rules: z.array(rule) })
+        .parse(json)
+        .rules.some((one) => one.type === 'required_status_checks'),
+    )
+    .map((json) => ruleset.parse(json));
 }
 
+const parametersOf = (each: z.infer<typeof ruleset>, type: string) =>
+  each.rules.find((one) => one.type === type)?.parameters;
+
 // Nothing runs `static` or `coverage` again after a merge, and a squash or rebase merge gives dev a new commit. Only a
-// strict `dev` (the pull request is up to date with it) makes that commit's tree the one the checks judged.
-test('the maintainer commands require exactly the checks of each branch, and a pull request up to date with dev', () => {
-  expect(maintainerCommands()).toEqual(
-    REQUIRED.map((stage) => ({ branch: stage.branch, strict: stage.branch === 'dev', contexts: stage.checks })),
+// strict `dev` (the pull request is up to date with it) makes that commit's tree the one the checks judged. A promotion is a
+// merge commit, so `testing` and `main` allow nothing else and must not require a linear history.
+test('the maintainer commands write one ruleset per branch, with the checks and the merge method of that branch', () => {
+  const written = maintainerRulesets().map((each) => {
+    const reviews = pullRequest.parse(parametersOf(each, 'pull_request'));
+    const checks = statusChecks.parse(parametersOf(each, 'required_status_checks'));
+    return {
+      name: each.name,
+      refs: each.conditions.ref_name,
+      bypass: each.bypass_actors,
+      rules: each.rules.map((one) => one.type),
+      merge: reviews.allowed_merge_methods,
+      approvals: reviews.required_approving_review_count,
+      resolved: reviews.required_review_thread_resolution,
+      strict: checks.strict_required_status_checks_policy,
+      checks: checks.required_status_checks,
+    };
+  });
+  expect(written).toEqual(
+    PROTECTED.map(({ branch, checks }) => ({
+      name: branch,
+      refs: { include: [`refs/heads/${branch}`], exclude: [] },
+      bypass: [],
+      rules: [
+        'deletion',
+        'non_fast_forward',
+        ...(branch === 'dev' ? ['required_linear_history'] : []),
+        'pull_request',
+        'required_status_checks',
+      ],
+      merge: branch === 'dev' ? ['squash', 'rebase'] : ['merge'],
+      approvals: 0,
+      resolved: true,
+      strict: branch === 'dev',
+      checks: checks.map((context) => ({ context, integration_id: ACTIONS })),
+    })),
   );
 });
