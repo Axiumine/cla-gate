@@ -88,7 +88,7 @@ export interface DiffViewProps {
 }
 
 /**
- * The line diff of two versions (E18-S11), computed in the browser from the two texts the server sent (the `diff` package; nothing is
+ * The line diff of two versions (E18-S11), computed in the browser from the two texts the server sent (`line-diff.ts`; nothing is
  * sent anywhere). Added and removed lines carry `+` or `-` and the visually hidden word "added" or "removed"; unchanged lines in a run
  * of more than six fold into a group that opens; texts with no line that differs say "No differences". The lines are text a person
  * wrote, drawn as text nodes and never as markup.

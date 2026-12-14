@@ -56,6 +56,14 @@ test('a text without a final line feed still has its last line', () => {
   ]);
 });
 
+test('a final line feed that only one text has is a difference: the last line is removed and added again', () => {
+  expect(shape(diffOf('a\nb', 'a\nb\n'))).toEqual([
+    ['same', 'a'],
+    ['removed', 'b'],
+    ['added', 'b'],
+  ]);
+});
+
 test('a change in the text is a difference, whatever the kind of change', () => {
   expect(isIdentical(diffOf('a\n', 'b\n'))).toBe(false);
   expect(isIdentical(diffOf('a\n', ''))).toBe(false);
