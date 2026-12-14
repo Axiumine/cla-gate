@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
 ### Added
 
 - A memory soak of the server process: `yarn soak` boots the real server with pg-boss, repeats one load of webhooks, jobs and requests with forced garbage collections between the rounds and fails when the memory the server keeps still grows, or when a job fails or a pull request gets the wrong verdict; it drops its throw-away database however the run ends, a signal included. `yarn soak:control` proves, without a database server, that it fails on a deliberate leak. The CI job `server-soak` runs both on a push to `testing` and is not a required check. `boot()` takes `githubSleep`, how the GitHub client waits between its writes (the server's own behaviour is unchanged).
