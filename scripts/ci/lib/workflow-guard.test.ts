@@ -356,10 +356,10 @@ test.each([
   ],
   [
     'a service with a fixed well-known port',
-    '    services:\n      db:\n        image: postgres:18\n        ports: ["5432:5432"]',
+    '    services:\n      db:\n        image: postgres:19\n        ports: ["5432:5432"]',
     ['services'],
   ],
-  ['both', '    container: node:24\n    services:\n      db:\n        image: postgres:18', ['container', 'services']],
+  ['both', '    container: node:24\n    services:\n      db:\n        image: postgres:19', ['container', 'services']],
   ['an empty value', '    services:', ['services']],
 ])('R7 rejects a job with %s, on any runner', (_what, extra, keys) => {
   for (const runner of ['ubuntu-24.04', SELF]) {

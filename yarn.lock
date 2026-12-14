@@ -762,10 +762,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@electric-sql/pglite@npm:0.5.17":
-  version: 0.5.17
-  resolution: "@electric-sql/pglite@npm:0.5.17"
-  checksum: 10c0/a109204ae7ad8a2033161f17551c0ae97422262a06b0e2a22352b1b704f0894feea49e44e99412838471fe633e6f56c1f2caa966a716726da35fb52620e5870d
+"@electric-sql/pglite@npm:0.6.3":
+  version: 0.6.3
+  resolution: "@electric-sql/pglite@npm:0.6.3"
+  checksum: 10c0/e2f0f3d6eb04793d569008baa2704dc9098370aee9aaf53152c8de4e2407dec8b5693a9629e89104195984a6d13fb52191f701fc1a6e2f44dd41535763b6a1bc
   languageName: node
   linkType: hard
 
@@ -5174,7 +5174,7 @@ __metadata:
   resolution: "cla-gate@workspace:."
   dependencies:
     "@biomejs/biome": "npm:2.6.10"
-    "@electric-sql/pglite": "npm:0.5.17"
+    "@electric-sql/pglite": "npm:0.6.3"
     "@eslint-community/eslint-plugin-eslint-comments": "npm:^4.8.1"
     "@eslint/js": "npm:^10.0.1"
     "@fastify/cookie": "npm:^11.1.5"

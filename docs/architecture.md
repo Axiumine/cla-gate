@@ -11,7 +11,7 @@ How the service is built and the rules the code must follow. [`README.md`](../RE
 | Language | TypeScript `~6.0.x`, strict (see [Decisions](decisions.md#decisions)) |
 | Web | React 19.3, Vite 8 (Rolldown), TanStack Router (code-based) and Query 5, React Hook Form + zod, Tailwind CSS 4, `radix-ui` primitives |
 | API | Fastify 5, `fastify-type-provider-zod` + zod 4, `@fastify/cookie`, `helmet`, `rate-limit`, `csrf-protection`, `fastify-raw-body`, `@fastify/static` |
-| Database | PostgreSQL 18, Kysely, forward-only SQL migrations |
+| Database | PostgreSQL 19, Kysely, forward-only SQL migrations |
 | Jobs | pg-boss (queue lives in Postgres, no Redis) |
 | GitHub | GitHub App, `octokit` + `@octokit/webhooks` (ESM only) |
 | Tests | Vitest 5 (`scripts`, `server` and later `web` projects), Testing Library, MSW 3, PGlite, Playwright |

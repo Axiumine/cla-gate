@@ -36,7 +36,7 @@ const USAGE_FIRST = 'usage: db <command>';
 test('up starts the database and says where it listens', async () => {
   const { code, out, docker } = await dispatch(['up']);
   expect(code).toBe(0);
-  expect(out).toEqual(['PostgreSQL 18 is up on 127.0.0.1:41000 (yarn db:url prints the connection strings)']);
+  expect(out).toEqual(['PostgreSQL 19 is up on 127.0.0.1:41000 (yarn db:url prints the connection strings)']);
   expect(docker.calls).toHaveLength(1);
 });
 

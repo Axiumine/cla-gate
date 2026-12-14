@@ -101,7 +101,7 @@ More: [`docs/development.md`](docs/development.md) (setup, scripts) and [`docs/c
 ## Architecture
 
 - One Node 26 service: Fastify serves the API and the built React SPA from one origin.
-- PostgreSQL 18 (Kysely, forward-only migrations) holds the data and the pg-boss job queue; there is no Redis.
+- PostgreSQL 19 (Kysely, forward-only migrations) holds the data and the pg-boss job queue; there is no Redis.
 - GitHub reaches it through one GitHub App; webhooks are HMAC-verified and never trusted for state.
 - Layers, enforced by ESLint: `src/server/domain` is pure logic, `services` orchestrate, `adapters` are the only place with I/O, `src/web` is the SPA, `src/shared` holds the zod schemas both sides use.
 - Stack table, layering and rules: [`docs/architecture.md`](docs/architecture.md). Schema: [`docs/data-model.md`](docs/data-model.md). Tree: [`docs/repository-layout.md`](docs/repository-layout.md).

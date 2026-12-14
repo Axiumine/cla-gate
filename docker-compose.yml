@@ -37,7 +37,7 @@ x-application: &application
 
 services:
   postgres:
-    image: postgres:18
+    image: postgres:19
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
@@ -50,7 +50,7 @@ services:
       - db_owner_password
       - db_app_password
     volumes:
-      # PostgreSQL 18 images keep the cluster in a versioned subdirectory, so the volume mounts one level up.
+      # PostgreSQL 19 images keep the cluster in a versioned subdirectory, so the volume mounts one level up.
       - cla-postgres-data:/var/lib/postgresql
       # Runs once, on the first start of an empty volume: creates the database, the two roles and the pgboss schema.
       - ./scripts/provision-database.sh:/docker-entrypoint-initdb.d/10-provision-database.sh:ro

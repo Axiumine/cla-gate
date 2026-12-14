@@ -18,7 +18,7 @@ export async function openCopy(archive: string): Promise<Kysely<Database>> {
   return pgliteDatabase(createPgliteClient({ loadDataDir: await openAsBlob(archive) }));
 }
 
-/** A new in-memory Postgres 18 with nothing in it: what `openPgliteDatabase()` gives, without running initdb again. */
+/** A new in-memory Postgres 19 with nothing in it: what `openPgliteDatabase()` gives, without running initdb again. */
 export function freshPgliteDatabase(): Promise<Kysely<Database>> {
   return openCopy(inject('pgliteSnapshots').empty);
 }

@@ -41,7 +41,7 @@ test('a runtime role that cannot log in is accepted, and the clock and the list 
   const { done, out } = prepare(await serverWith(['create role cla_app nologin']));
   await expect(done).resolves.toBeUndefined();
   expect(out).toEqual([
-    expect.stringMatching(/^the LAN server answers: PostgreSQL 18\./),
+    expect.stringMatching(/^the LAN server answers: PostgreSQL 19\./),
     'sweep: 0 leftover database(s) dropped',
   ]);
 });

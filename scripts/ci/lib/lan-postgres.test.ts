@@ -11,8 +11,8 @@ const OLD_WORKER = `${OLD}_w2`;
 const FRESH = ciDatabaseName(NOW - 60_000, 'abcdefabcdef');
 const DEVELOPERS = 'cla_test_0123456789ab';
 const FACTS = {
-  number: 180_001,
-  version: '18.1',
+  number: 190_001,
+  version: '19.1',
   rolsuper: false,
   rolcreaterole: false,
   runtime_login: false,
@@ -65,12 +65,12 @@ test('prepare masks the URL and both forms of the password first, then checks, s
     `::add-mask::postgres://cla_ci:p%2540ssword@db.invalid:5432/postgres`,
     '::add-mask::p%2540ssword',
     '::add-mask::p@ssword',
-    'the LAN server answers: PostgreSQL 18.1',
+    'the LAN server answers: PostgreSQL 19.1',
     `dropped the leftover database ${OLD}`,
     'sweep: 1 leftover database(s) dropped',
   ]);
   expect(err).toEqual([]);
-  expect(appended).toEqual([['/runner/summary', '### LAN PostgreSQL server\n\nPostgreSQL 18.1\n\n']]);
+  expect(appended).toEqual([['/runner/summary', '### LAN PostgreSQL server\n\nPostgreSQL 19.1\n\n']]);
   expect(drops(admin.statements)).toEqual([`drop database if exists "${OLD}"`]);
   expect(admin.ended()).toBe(1);
 });
@@ -79,7 +79,7 @@ test('outside Actions nothing is masked or written, and neither the URL nor the 
   const { deps, appended } = lanDeps();
   const { io, out } = collectIo();
   await prepareLan({ CI_DATABASE_URL: URL_ }, io, deps);
-  expect(out).toEqual(['the LAN server answers: PostgreSQL 18.1', 'sweep: 0 leftover database(s) dropped']);
+  expect(out).toEqual(['the LAN server answers: PostgreSQL 19.1', 'sweep: 0 leftover database(s) dropped']);
   expect(appended).toEqual([]);
 });
 
@@ -110,8 +110,8 @@ test('without the variable the message names the environment the job needs', asy
 });
 
 test.each([
-  ['PostgreSQL 17', { number: 170_009, version: '17.9' }, 'PostgreSQL 17.9, the tests need PostgreSQL 18'],
-  ['PostgreSQL 19', { number: 190_000, version: '19.0' }, 'PostgreSQL 19.0, the tests need PostgreSQL 18'],
+  ['PostgreSQL 18', { number: 180_007, version: '18.7' }, 'PostgreSQL 18.7, the tests need PostgreSQL 19'],
+  ['PostgreSQL 20', { number: 200_000, version: '20.0' }, 'PostgreSQL 20.0, the tests need PostgreSQL 19'],
   ['a superuser', { rolsuper: true }, 'may change roles'],
   ['a role with CREATEROLE', { rolcreaterole: true }, 'may change roles'],
   ['a runtime role that can log in', { runtime_login: true }, 'the role cla_app can log in on this server'],
@@ -131,8 +131,8 @@ test('the refusal of a login says what the danger is and how to end it', async (
   );
 });
 
-test('versions 18.0 and the last 18 are accepted', async () => {
-  for (const number of [180_000, 189_999]) {
+test('versions 19.0 and the last 19 are accepted', async () => {
+  for (const number of [190_000, 199_999]) {
     const { deps } = lanDeps(server([], { ...FACTS, number }));
     await expect(prepareLan(ACTIONS, collectIo().io, deps)).resolves.toBeUndefined();
   }

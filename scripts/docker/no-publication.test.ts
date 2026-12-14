@@ -91,7 +91,7 @@ test.each([
   'packages: read',
   'push: false',
   'run: docker build --tag cla-gate:local .',
-  'run: docker pull postgres:18',
+  'run: docker pull postgres:19',
   'a push to main triggers the workflow',
 ])('the scan lets %j through', (sample) => {
   expect(publicationFindings(sample)).toEqual([]);

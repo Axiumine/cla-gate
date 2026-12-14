@@ -154,7 +154,7 @@ test('the downgrade is a restore into a freshly provisioned database: it removes
 });
 
 test('the PostgreSQL major version is pinned by the tag of the image, and the sweep default is the 30 minutes the page quotes', () => {
-  expect(serviceNamed(compose, 'postgres').image).toBe('postgres:18');
+  expect(serviceNamed(compose, 'postgres').image).toBe('postgres:19');
   expect(serviceNamed(compose, 'app').environment?.['SWEEP_INTERVAL_MINUTES']).toBe(
     withDefault('SWEEP_INTERVAL_MINUTES', '30'),
   );

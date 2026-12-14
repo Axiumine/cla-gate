@@ -5,7 +5,7 @@ import type { Exec } from '../../ci/lib/exec.ts';
 import { LOOPBACK, withFreePort } from '../../ci/lib/ports.ts';
 import { forgetPort, readPort, writePort } from './dev-db-state.ts';
 
-// The development database (docker-compose.dev.yml, E19-S04): a PostgreSQL 18 container whose host port is chosen at random,
+// The development database (docker-compose.dev.yml, E19-S04): a PostgreSQL 19 container whose host port is chosen at random,
 // remembered in the git-ignored .local/ directory, and published on 127.0.0.1 only. The passwords are the well-known
 // development defaults that docker-compose.dev.yml hands to scripts/provision-database.sh (compose.test.ts keeps them in step).
 

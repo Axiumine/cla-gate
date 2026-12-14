@@ -40,8 +40,8 @@ function deps(exec: StartDeps['exec'], ports: number[] = [41_000]): StartDeps & 
   };
 }
 
-test('the pinned image is the postgres 18 tag with a sha256 digest', () => {
-  expect(POSTGRES_IMAGE).toMatch(/^postgres:18@sha256:[0-9a-f]{64}$/);
+test('the pinned image is the postgres 19 tag with a sha256 digest', () => {
+  expect(POSTGRES_IMAGE).toMatch(/^postgres:19@sha256:[0-9a-f]{64}$/);
 });
 
 test('docker run publishes loopback only, labels the container and takes the password from the environment', () => {
@@ -94,8 +94,8 @@ test('start runs docker, waits for healthy and never puts the password on the co
 
 test('an explicit image is used instead of the pinned one', async () => {
   const docker = fakeDocker([['inspect', [HEALTHY]]]);
-  await startPostgres(deps(docker.exec), { name: NAME, password: PASSWORD, image: 'postgres:18-alpine' });
-  expect(docker.calls[0]?.args.at(-1)).toBe('postgres:18-alpine');
+  await startPostgres(deps(docker.exec), { name: NAME, password: PASSWORD, image: 'postgres:19-alpine' });
+  expect(docker.calls[0]?.args.at(-1)).toBe('postgres:19-alpine');
 });
 
 test('a port lost in the meantime removes the half-created container and tries a new random port', async () => {

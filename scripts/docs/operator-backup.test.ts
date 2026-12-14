@@ -57,11 +57,11 @@ test('pg_restore needs --clean --if-exists because provisioning has already crea
 test('the cluster is in the named volume, one level above the versioned data directory of the image the stack pins', () => {
   const compose = readCompose();
   const postgres = serviceNamed(compose, 'postgres');
-  expect(postgres.image).toBe('postgres:18');
+  expect(postgres.image).toBe('postgres:19');
   expect(postgres.volumes).toContain('cla-postgres-data:/var/lib/postgresql');
   expect(Object.keys(compose.volumes)).toContain('cla-postgres-data');
   expect(backup).toContain(`${compose.name}_cla-postgres-data`);
-  expect(backup).toContain('/var/lib/postgresql/18/docker');
+  expect(backup).toContain('/var/lib/postgresql/19/docker');
   expect(backup).toContain('`cla-postgres-data`');
 });
 

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Operating contract for Claude Code and humans. CLA Platform: a GitHub App plus React dashboard that enforces Contributor License Agreements on pull requests; every PR gets a `license/cla` Check Run. Stack: Node 26 LTS, Yarn 4, TypeScript 6.0.x, React 19 + Vite 8, Fastify 5, PostgreSQL 18, Kysely, pg-boss.
+Operating contract for Claude Code and humans. CLA Platform: a GitHub App plus React dashboard that enforces Contributor License Agreements on pull requests; every PR gets a `license/cla` Check Run. Stack: Node 26 LTS, Yarn 4, TypeScript 6.0.x, React 19 + Vite 8, Fastify 5, PostgreSQL 19, Kysely, pg-boss.
 
 **Licence: AGPL-3.0-only**; every source file starts with `// SPDX-License-Identifier: AGPL-3.0-only`. AGPL section 13: the web UI offers every network user the corresponding source (a visible dashboard footer link to the exact repository and commit).
 
