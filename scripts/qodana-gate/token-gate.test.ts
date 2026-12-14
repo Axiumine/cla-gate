@@ -8,8 +8,8 @@ import { ciJob } from '../semgrep-rules/test-support.ts';
 
 // E20-S08: the step of the `qodana` job that holds shell logic, run for real in bash: it requires the token and fails closed.
 // The variable is the one the workflow expression produces: HAS_TOKEN is the text 'true' or 'false'. The gate must never end
-// green without a token: a required job that is skipped, or ends green, would let a commit reach main without the scan. The
-// job runs on a push to testing and by hand only, so there is no fork pull request to tell apart.
+// green without a token: a job that is skipped, or ends green, would let a release go out without the scan. The
+// job runs when release.yml calls candidate.yml and by hand only, so there is no fork pull request to tell apart.
 
 const job = ciJob('qodana');
 const GATE = 'Require QODANA_TOKEN';

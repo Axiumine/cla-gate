@@ -11,7 +11,7 @@ import { activeLines, ciJobs, repoText, workflows } from '../semgrep-rules/test-
 import { yamlOf } from '../trivy-gate/test-support.ts';
 
 // CodeQL code scanning (.github/workflows/codeql.yml): the matrix job `analyze`, which holds the one write token of the
-// repository's workflows (security-events: write), and the aggregator job `codeql`, the required check. The runner policy
+// repository's workflows (security-events: write), and the aggregator job `codeql`, the one check a pull request shows. The runner policy
 // (docs/ci-runners.md) lets the file hold that permission because its name says it runs on GitHub-hosted runners only; the
 // pins here keep it that way, keep the actions on one release and pinned by SHA, and run the aggregator's script for real.
 
@@ -77,12 +77,12 @@ function step(name: string) {
   return found;
 }
 
-test('the workflow runs on pull requests, pushes to dev, testing and main and by hand, and on nothing else', () => {
+test('the workflow runs on pull requests, pushes to main and by hand, and on nothing else', () => {
   expect(workflow.name).toBe('CodeQL');
-  expect(workflow.on.push.branches).toEqual(['dev', 'testing', 'main']);
+  expect(workflow.on.push.branches).toEqual(['main']);
 });
 
-test('the required check always runs: no trigger carries a filter, so every pull request gets the check', () => {
+test('the check always runs: no trigger carries a filter but the branch of push, so every pull request gets the check', () => {
   // pull_request and workflow_dispatch are bare keys (the schema above makes them null), so no branch, tag or type filter.
   expect(active).not.toMatch(/^(?:paths|paths-ignore|branches-ignore|tags|tags-ignore|types):/m);
   expect(active).not.toMatch(/pull_request_target|workflow_run/);

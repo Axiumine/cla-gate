@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Giovanni Manzoni
+#
+# The release (CONTRIBUTING.md, "Releases"). A pushed tag vX.Y.Z on a commit of main runs every check that the git hooks do
+# not run, then publishes. main is the only branch: the hooks (lefthook.yml) gate every commit and every push, and this file
+# is the gate of a release. Order:
+#   1. `version` reads X.Y.Z from the tag, requires the tagged commit to be on main and CHANGELOG.md to have a `## [X.Y.Z]`
+#      section, and keeps that section as the release notes;
+#   2. `ci` (ci.yml: static and the 100% coverage suite), `integration` (integration.yml: postgres, e2e, caddy, container) and
+#      `candidate` (candidate.yml: semgrep, trivy, leaks, postgres-parity, server-soak, qodana), side by side;
+#   3. `mutation` (mutation.yml, every shard), only once the three above are green, because it takes many hours;
+#   4. `publish`, only when every job above is green: the container image ghcr.io/axiumine/cla-gate:X.Y.Z and :latest with a
+#      build provenance attestation, then the GitHub Release with the notes of step 1.
+# A job that `needs` a failed or cancelled job is skipped, so nothing is published unless every check passed.
+#
+# The version: package.json holds 1.0.0 in the repository and is never bumped by a commit. `publish` writes X.Y.Z into
+# package.json of its own checkout before the image is built, so the image carries the version of its tag; nothing is pushed
+# back (the job cannot push: contents: write is for the release only, and the checkout keeps no credentials).
+#
+# Runners: the jobs of this file run on the literal ubuntu-24.04 (GitHub-hosted, a fresh virtual machine per run), because
+# `publish` holds write permissions that the runner policy keeps off the shared self-hosted runner. The called workflows run
+# their jobs where their own files say. docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this
+# directory (a job-level `uses:` may name only a workflow file of this directory).
+#
+# Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
+# No untrusted input is interpolated into a `run:` block: the tag name reaches the scripts through the environment only.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# Another prefix than the other workflows': groups are repository-wide. A release in progress is never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Read the version from the tag
+        id: version
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error title=Release tag::'$TAG' is not vX.Y.Z (three numbers, no leading zero, no suffix)"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Require the tagged commit to be on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "::error title=Release tag::the tagged commit $GITHUB_SHA is not on main"
+            exit 1
+          fi
+      - name: Take the release notes from CHANGELOG.md
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          awk -v heading="## [$VERSION]" '
+            index($0, "## [") == 1 { inside = (index($0, heading) == 1) ; next }
+            inside { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
+            echo "::error title=Release notes::CHANGELOG.md has no '## [$VERSION]' section with text: move [Unreleased] to it first"
+            exit 1
+          fi
+      - name: Keep the release notes for the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  integration:
+    needs: version
+    uses: ./.github/workflows/integration.yml
+
+  candidate:
+    needs: version
+    uses: ./.github/workflows/candidate.yml
+    secrets:
+      QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+
+  mutation:
+    needs: [ci, integration, candidate]
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/mutation.yml
+
+  publish:
+    needs: [version, ci, integration, candidate, mutation]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      # The GitHub Release.
+      contents: write
+      # The image on ghcr.io.
+      packages: write
+      # The build provenance attestation (Sigstore, through the job's OIDC token).
+      attestations: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      IMAGE: ghcr.io/axiumine/cla-gate
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the version of this release into package.json (never committed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            manifest.version = process.env.VERSION;
+            fs.writeFileSync("package.json", `${JSON.stringify(manifest, null, 2)}\n`);
+          '
+          grep -n '"version"' package.json | head -1
+      - name: Build the container image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build \
+            --build-arg "SOURCE_COMMIT=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --tag "$IMAGE:$VERSION" \
+            --tag "$IMAGE:latest" \
+            .
+      - name: Push the container image
+        id: push
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
+          digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")"
+          echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
+      # The login of the step above stays: push-to-registry stores the attestation next to the image with it. The virtual
+      # machine is discarded after the job.
+      - name: Attest the build provenance of the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Fetch the release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes
+      - name: Create the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes/release-notes.md"

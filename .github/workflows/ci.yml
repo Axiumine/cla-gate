@@ -1,21 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# CI is the authority: git hooks (lefthook.yml) are bypassable, the CI workflows repeat every check. The checks are split by
-# stage, one workflow file per stage, each with its own `on:`, so that no check runs twice on the way from dev to main
-# (CONTRIBUTING.md, "Branches"; docs/decisions.md):
-#   - this file: every pull request into dev (`static`, `coverage`), next to codeql.yml (`codeql`, every pull request);
-#   - integration.yml: every push to dev (`postgres`, `e2e`, `container`, `caddy`);
-#   - candidate.yml: every push to testing (`semgrep`, `trivy`, `qodana`, `leaks`, `postgres-parity`, `server-soak`);
-#   - mutation.yml: by hand and on `v*` tags (`mutation`), in no stage until it is faster;
-#   - a push to main runs none of them, and no workflow has a schedule: a check runs only because a commit moved.
-# `static` and `coverage` are exact job names that branch protection requires on dev (CONTRIBUTING.md, "Repository
-# protection"): renaming a job breaks the rule. The third required check of dev, `codeql`, is the closing job of codeql.yml.
+# The static checks and the 100% coverage suite of a release. main is the only branch and the git hooks (lefthook.yml) are the
+# gate of every commit and push: pre-push runs `yarn gate`, which is these same checks. Hooks can be skipped, so release.yml
+# calls this file for every pushed tag vX.Y.Z and publishes only when it is green (CONTRIBUTING.md, "Releases"; docs/decisions.md).
+# The other check files of a release: integration.yml (`postgres`, `e2e`, `container`, `caddy`), candidate.yml (`semgrep`,
+# `trivy`, `qodana`, `leaks`, `postgres-parity`, `server-soak`) and mutation.yml (`mutation`). No pull request and no push to a
+# branch runs any of them; codeql.yml and scorecard.yml are the only workflows that do.
 #
 # Runners: every job here runs on one of the maintainer's persistent, shared, self-hosted runners, the one that carries
 # the custom label cla-ci (proxmox1-gio-home-github-ci, since 2026-11-28), spelled as the literal list
-# [self-hosted, Linux, X64, cla-ci] and never as an expression (a runs-on expression is not a security boundary: on
-# pull_request the workflow file comes from the PR). The only protection of that shared host is the fork approval gate.
+# [self-hosted, Linux, X64, cla-ci] and never as an expression. No pull request starts a job on that shared host: only a
+# pushed release tag (maintainers only) and a run by hand do.
 # docs/ci-runners.md is the policy, and `yarn ci:runners` (the static job runs it) enforces it on this directory.
 #
 # Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
@@ -28,21 +24,18 @@
 name: CI
 
 on:
-  pull_request:
-    # Only the pull requests that bring work into dev. A promotion (dev into testing, testing into main) carries code that
-    # already passed `static` and `coverage` on its way into dev, and the head commit of a promotion pull request holds the
-    # checks of its stage (CONTRIBUTING.md, "Branches").
-    branches: [dev]
+  # release.yml, for every pushed tag vX.Y.Z.
+  workflow_call:
   # A run by hand, for a person who asks for one.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The event name is part of the group so that a manual run never cancels, or is cancelled by, a pull request run.
+# The event name is part of the group so that a manual run never cancels, or is cancelled by, a release run.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
@@ -137,7 +130,7 @@ jobs:
       - name: Runner guard (docs/ci-runners.md)
         run: yarn ci:runners
 
-  # The required check `coverage` is two kinds of job (docs/ci-runners.md, Known unknowns): the matrix `coverage-shard` runs a
+  # The check `coverage` is two kinds of job (docs/ci-runners.md, Known unknowns): the matrix `coverage-shard` runs a
   # quarter of the suite under V8 coverage, and `coverage` (below) merges the four reports and applies the 100% thresholds to
   # the merged coverage. The whole suite (26 000 tests, with jsdom for the web project) under coverage on the slowest shared
   # runner, `app1-gio-home-github-ci`, ran into the 45 minutes the one job had (2026-11-06, pull request 41: cancelled), and
@@ -149,7 +142,7 @@ jobs:
   # coverage map keys every file by its absolute path, and the three runners have different workspaces, so the blob would not
   # merge with another runner's (the same file would be two files at 50%): the step after the tests replaces the workspace
   # path with a placeholder, and the merge job puts its own workspace path back.
-  # A matrix job reports one check per leg (`coverage shard (1/4)` and so on) and none of them is the required one.
+  # A matrix job reports one check per leg (`coverage shard (1/4)` and so on) and none of them is the closing `coverage` check.
   coverage-shard:
     name: coverage shard (${{ matrix.index }}/4)
     runs-on: [self-hosted, Linux, X64, cla-ci]

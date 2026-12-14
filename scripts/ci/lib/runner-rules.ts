@@ -12,6 +12,13 @@ const FORBIDDEN_TRIGGERS: ReadonlySet<string> = new Set(['pull_request_target', 
 const MAX_TIMEOUT_MINUTES = 60;
 const CONTAINER_KEYS = ['container', 'services'] as const;
 /**
+ * The only job-level `uses` this guard accepts: a reusable workflow of this very directory, spelled `./.github/workflows/<name>.yml`
+ * (or `.yaml`), the name of letters, digits, dot, underscore and hyphen. No `@ref`, no `owner/repo/` prefix (so nothing outside this
+ * repository ever runs in a calling job) and, below, no `..`.
+ */
+const LOCAL_WORKFLOW = /^\.\/\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/;
+
+/**
  * The one exception, named by file and job so that no other job (and no job of the same name in another file) gets it: the
  * `mutation` job of mutation.yml (E20-S04). Each of its shards repeats Stryker's initial run of the whole server suite, serially in
  * one process, which took 12 min 37 s on the development machine for 7003 tests on 2026-11-03 and, in the nightly run of
@@ -60,6 +67,17 @@ export function checkTimeout(file: string, job: string, minutes: unknown): Viola
   const valid = typeof minutes === 'number' && minutes > 0 && minutes <= cap;
   const message = `timeout-minutes must be a positive number of at most ${cap}, found ${describe(minutes)}`;
   return valid ? [] : [{ file, job, rule: 'R4', message }];
+}
+
+/**
+ * R6: a job-level `uses` (a call of a reusable workflow) is allowed only when it names a workflow file of this directory. The
+ * called file's own jobs are judged in their own file, and a calling job has no `runs-on`, no `timeout-minutes` and no
+ * `container`, so R1, R2, R4 and R7 do not apply to it; only its permissions (R5) are checked, by the caller of this function.
+ */
+export function checkCalledWorkflow(file: string, job: string, uses: unknown): Violation[] {
+  const local = typeof uses === 'string' && LOCAL_WORKFLOW.test(uses) && !uses.includes('..');
+  const message = `job-level uses must name a workflow file of this directory (./.github/workflows/<name>.yml or .yaml, no @ref, no ..), found ${describe(uses)}`;
+  return local ? [] : [{ file, job, rule: 'R6', message }];
 }
 
 /**

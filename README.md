@@ -71,7 +71,7 @@ The dashboard also gives it in HTML. Model and limits: [`docs/security.md`](docs
 
 Prerequisites: Node 26.13 ([mise](https://mise.jdx.dev) or `.nvmrc`) and Corepack (`npm install -g corepack && corepack enable`). Operators need Docker.
 
-Operators build and start the stack from a checkout, with no registry and nothing published ([install guide](docs/operations/install.md)):
+Operators build and start the stack from a checkout ([install guide](docs/operations/install.md)):
 
 ```sh
 sh scripts/init-secrets.sh   # creates secrets/ and .env; set PUBLIC_BASE_URL in .env
@@ -112,14 +112,14 @@ A least-privilege App: Pull requests read and write, Checks write; Issues, Membe
 
 ## Quality gates
 
-Everything is strict by default: 100% coverage and type coverage, zero lint findings, no unused code, ratcheted structural caps. CI is authoritative (a pull request requires `static`, `coverage`, `codeql`; later [stages](CONTRIBUTING.md#branches) add their own); `yarn gate` runs the first two locally. Thresholds: [`docs/quality-gates.md`](docs/quality-gates.md). Tools, hooks, CI jobs: [`docs/toolchain.md`](docs/toolchain.md).
+Everything is strict by default: 100% coverage and type coverage, zero lint findings, no unused code, ratcheted structural caps. The hooks gate every push to `main`, the only branch (`yarn gate`); a [release tag](CONTRIBUTING.md#releases) runs every CI check and publishes the image `ghcr.io/axiumine/cla-gate` only when all are green. Thresholds: [`docs/quality-gates.md`](docs/quality-gates.md). Tools, hooks, CI jobs: [`docs/toolchain.md`](docs/toolchain.md).
 
 ## Documentation map
 
 | Document | What it holds |
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Operating contract: hard rules |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | PR flow, branch protection, dependency licences |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Push flow, releases, protection, dependency licences |
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes |
 | [docs/development.md](docs/development.md) | Status, setup, every `package.json` script |
@@ -148,7 +148,7 @@ Everything is strict by default: 100% coverage and type coverage, zero lint find
 2. **Core**: GitHub App, webhook intake, PR evaluation, Check Run and comment.
 3. **Signing**: login, CLA versions, consent flow, signature storage.
 4. **Dashboard**: repos, signatures, CSV export, revoke, audit log.
-5. **Hardening**: more required CI jobs, a higher mutation floor, e2e and visual baselines for every screen, memlab.
+5. **Hardening**: a higher mutation floor, e2e and visual baselines for every screen, memlab.
 6. **Corporate CLA** (in progress).
 
 ## License

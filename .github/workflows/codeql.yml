@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# CodeQL code scanning, advanced setup, and a required check on dev: `codeql` (the job below) joins `static` and `coverage` of
-# the pull request stage (ci.yml). The names are what branch protection lists (CONTRIBUTING.md, "Repository protection"):
-# renaming a job breaks the rule. scripts/codeql-gate/ci-job.test.ts pins this file.
+# CodeQL code scanning, advanced setup: with scorecard.yml, the only workflow that runs on pull requests and pushes to main
+# (the git hooks gate every commit, release.yml every release). `codeql` (the job below) is the one check a pull request
+# shows; no branch requires it, because main takes direct pushes (CONTRIBUTING.md, "Repository protection").
+# scripts/codeql-gate/ci-job.test.ts pins this file.
 #
 # Why a file of its own, on GitHub-hosted runners only: the analysis uploads its results to code scanning, which needs a token
 # with security-events: write, and docs/ci-runners.md keeps every write token off the shared self-hosted runners. The runner
@@ -32,11 +33,10 @@ name: CodeQL
 on:
   pull_request:
   push:
-    # The one check that runs again on a commit after its pull request (CONTRIBUTING.md, "Branches"): code scanning compares a
-    # pull request with the analysis of its target branch, so dev, testing and main each need one (a promotion pull request is
-    # compared with the branch it goes into), and the alerts of the default branch are those of the last analysis of main.
+    # main is the only branch (CONTRIBUTING.md, "Branches"): code scanning compares a pull request with the analysis of main,
+    # and the alerts of the default branch are those of the last analysis of main.
     # There is no schedule: new CodeQL queries reach old code with the next pull request.
-    branches: [dev, testing, main]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -80,7 +80,7 @@ jobs:
           category: "/language:${{ matrix.language }}"
 
   # The required check. It runs always() and reads the result of `analyze`: a job that needs another is skipped when that one
-  # fails or is cancelled, and a skipped required check counts as passing (scripts/ci-contract/required.ts keeps both).
+  # fails or is cancelled, and a skipped required check counts as passing (scripts/ci-contract/release.ts keeps both for the jobs a release waits for).
   codeql:
     name: codeql
     needs: analyze

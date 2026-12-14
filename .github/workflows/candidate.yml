@@ -1,17 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# The candidate stage: every push to testing, which is the merge commit of a promotion pull request from dev, whose head had
-# green integration checks.
-# These checks judge the commit that may go to main: their results depend on data that changes without a commit (Semgrep's
-# rulesets, the Trivy and Qodana vulnerability data) or they take long (leaks, server-soak). Nothing here repeats an earlier
-# stage, and nothing runs again when the same commit reaches main (CONTRIBUTING.md, "Branches"). `semgrep`, `trivy`, `qodana`,
-# `postgres-parity` and `leaks` are the exact job names that `main` requires (`postgres-parity` by the maintainer's decision of
-# 2026-12-07, before it has proved stable); `server-soak` is informative until it has. The mutation gate is not part of the stage yet: mutation.yml, by hand and on release tags.
-#
-# A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
-# right after the checkout unless the ref is refs/heads/testing (the step `Require the stage branch`): a commit that never
-# travelled to testing does not collect the checks that `main` requires by mistake.
+# The candidate checks of a release: checks whose results depend on data that changes without a commit (Semgrep's rulesets,
+# the Trivy and Qodana vulnerability data) or that take long (postgres-parity, leaks, server-soak). release.yml calls this file
+# for every pushed tag vX.Y.Z, and the release is published only when every job here is green (CONTRIBUTING.md, "Releases").
+# The mutation gate is mutation.yml, which release.yml calls after this file.
+# A run by hand is possible on any branch; the jobs that need the CI database run only where the environment ci-postgres
+# allows (main and the tags v*).
 #
 # Runners: the jobs that run on the shared self-hosted runner spell it as the literal list [self-hosted, Linux, X64, cla-ci].
 # `qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN), which the runner policy keeps off the shared runners,
@@ -30,16 +25,19 @@
 name: Candidate
 
 on:
-  push:
-    branches: [testing]
+  # release.yml, for every pushed tag vX.Y.Z. QODANA_TOKEN is the one repository secret this file reads (the job `qodana`).
+  workflow_call:
+    secrets:
+      QODANA_TOKEN:
+        required: true
+  # A run by hand, for a person who asks for one.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Another prefix than the other workflows': groups are repository-wide. A run in progress is not cancelled, so every commit
-# that was started gets its result: a newer push to testing waits for it (GitHub keeps one pending run per group and drops
-# the ones between).
+# Another prefix than the other workflows': groups are repository-wide. A run in progress is not cancelled, and the ref (a release
+# tag) makes each release a group of its own.
 concurrency:
   group: candidate-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
@@ -49,7 +47,7 @@ env:
   YARN_ENABLE_TELEMETRY: "0"
 
 jobs:
-  # Security scan (E20-S01). A required check of `main` (the maintainer's stage allocation, 2026-12-06). It is on this stage
+  # Security scan (E20-S01). A release check. It is in this file
   # because its result depends on data that changes without a commit: the rulesets it downloads.
   # Semgrep is a Python tool, installed with pipx at the exact version pinned in mise.toml (a test keeps the two equal).
   # PIPX_HOME and PIPX_BIN_DIR point into the runner's temp directory, never into the shared runner user's home, and so do
@@ -101,16 +99,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/testing
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -147,8 +135,8 @@ jobs:
       - name: Semgrep (security scan)
         run: yarn semgrep
 
-  # Vulnerability, secret and misconfiguration scan (E20-S02). A required check of `main` (the maintainer's stage allocation,
-  # 2026-12-06). Trivy is the release binary from github.com/aquasecurity/trivy at the exact version
+  # Vulnerability, secret and misconfiguration scan (E20-S02). A release check.
+  # Trivy is the release binary from github.com/aquasecurity/trivy at the exact version
   # pinned in mise.toml, installed by scripts/ci/install-trivy.ts: it downloads the tarball, refuses it unless its SHA-256 is
   # the one spelled out in this file (the pin is in the repository, not fetched from the place the tarball comes from), and
   # unpacks only the binary. No third-party installer and no other host are involved. To bump Trivy, change the version here
@@ -207,16 +195,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/testing
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -257,9 +235,8 @@ jobs:
       - name: Trivy (dev dependencies)
         run: yarn trivy:dev
 
-  # Memory leak scenarios (E20-S07), `yarn leaks:control` and then `yarn leaks`. A required check of `main` (the maintainer's
-  # stage allocation, 2026-12-06). It runs on this stage, so a pull request does not wait for it, and it is one job under the
-  # name `leaks`, with no `needs`: the unit tests of the commit passed before it reached testing. memlab has no exit code for a leak,
+  # Memory leak scenarios (E20-S07), `yarn leaks:control` and then `yarn leaks`. A release check. It is
+  # one job under the name `leaks`, with no `needs`: the unit tests of the commit passed in the pre-push gate. memlab has no exit code for a leak,
   # so tests/leaks/run.ts turns the number of leaks into one (0 clean, 1 a leak, 2 an error), and leaks:control proves that
   # with a fixture that leaks on purpose, a clean one and a broken one before the real scenarios run. memlab works on Node
   # 26 (smoke run of E20-S07), so the job runs on the runner with the repository's Node, not in a container. It drives the
@@ -312,16 +289,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/testing
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -377,11 +344,11 @@ jobs:
           if-no-files-found: ignore
 
   # The ordinary server tests on a real PostgreSQL 18 server, so a difference between it and PGlite, or between the PGlite
-  # driver and node-postgres, shows up before main. A required check of `main`: no condition on the job or a step, and it fails
+  # driver and node-postgres, shows up before a release. A release check: no condition on the job or a step, and it fails
   # without the secret or when the server does not answer. It runs the `server` project without the files
   # that `postgres` (integration.yml) already ran on this commit (`yarn ci:postgres-tests parity`), so no test runs on both
   # stages, in one leg with a database per Vitest worker (CLA_PG_PER_WORKER=1) on the shared LAN server, as the role
-  # `cla_ci`. The URL is the secret CI_DATABASE_URL of the environment `ci-postgres` (branches dev and testing only), in the
+  # `cla_ci`. The URL is the secret CI_DATABASE_URL of the environment `ci-postgres` (main and the tags v* only), in the
   # env of two steps only. `yarn ci:postgres lan` masks the password, checks the server and drops CI's leftovers.
   postgres-parity:
     name: postgres-parity
@@ -429,16 +396,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/testing
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -467,7 +424,7 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 
-  # The memory soak of the server process (docs/quality-gates.md, "Server memory soak"). Not a required check yet. The server
+  # The memory soak of the server process (docs/quality-gates.md, "Server memory soak"). A release check like every job here. The server
   # as `yarn start` boots it, with pg-boss, is given the same load again and again in one Node process with forced
   # collections between the rounds, and the job fails when the objects it keeps still grow. GitHub is faked in the process.
   # `yarn soak:control` comes first and needs no database server: it proves that the soak fails on a server that leaks on
@@ -523,16 +480,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/testing
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -563,12 +510,12 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 
-  # E20-S08: Qodana (JetBrains, qodana-js), a required check of `main` that fails closed. It needs a paid licence and the secret
-  # QODANA_TOKEN. It runs on a GitHub-hosted runner: the secret must not reach the shared self-hosted runners
-  # (docs/ci-runners.md, "Where each job runs and why"), and a fresh ubuntu-24.04 machine holds it for one run only.
-  # It is on this stage and not on pull requests because it scans the whole project (pr-mode off) and its vulnerability data
-  # changes without a commit. So no pull request, and no fork, ever reaches this job.
-  # The job must never be skipped: a skipped job counts as a pass for a required check, which would make the gate fake. It
+  # E20-S08: Qodana (JetBrains, qodana-js), a check of every release that fails closed. It needs a paid licence and the secret
+  # QODANA_TOKEN, which release.yml hands to this file. It runs on a GitHub-hosted runner: the secret must not reach the shared
+  # self-hosted runners (docs/ci-runners.md, "Where each job runs and why"), and a fresh ubuntu-24.04 machine holds it for one
+  # run only. It is in this file and not on pull requests because it scans the whole project (pr-mode off) and its
+  # vulnerability data changes without a commit. So no pull request, and no fork, ever reaches this job.
+  # The job must never be skipped: a skipped job counts as a pass, which would make the gate fake. It
   # has no `needs` and no `if`, and its first step turns the job red without the token. The only condition is the one of the
   # SARIF upload (scripts/ci-contract/ and scripts/qodana-gate/ pin this). The Qodana action fails the step when the quality
   # gate fails (exit code 255), and so the job.
@@ -600,16 +547,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/testing
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

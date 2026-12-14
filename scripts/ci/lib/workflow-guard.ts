@@ -4,12 +4,12 @@ import path from 'node:path';
 import { printable } from '../../code-caps/types.ts';
 import { isMapping, type Violation, WorkflowError } from './guard-types.ts';
 import { checkPermissions } from './permission-rules.ts';
-import { checkContainers, checkRunsOn, checkTimeout, checkTriggers } from './runner-rules.ts';
+import { checkCalledWorkflow, checkContainers, checkRunsOn, checkTimeout, checkTriggers } from './runner-rules.ts';
 
 export { type Violation, WorkflowError };
 
 // The rules of docs/ci-runners.md ("Rules for adding a job"). This module judges one parsed workflow; the rules live in
-// runner-rules.ts (R1 to R4 and R7) and permission-rules.ts (R5); reading the directory and printing is guard-cli.ts. The guard
+// runner-rules.ts (R1 to R4, R6 and R7) and permission-rules.ts (R5); reading the directory and printing is guard-cli.ts. The guard
 // catches accidents and reviewed changes: a hostile pull request can edit it too, which is why the fork approval gate
 // exists.
 
@@ -27,9 +27,9 @@ function checkJob(file: string, id: string, job: unknown, hostedOnly: boolean): 
     throw new WorkflowError(`${file}: job ${printable(id)} is not a mapping`);
   }
   if ('uses' in job) {
-    return [
-      { file, job: id, rule: 'R6', message: 'job-level uses (reusable workflows) is not supported by this guard' },
-    ];
+    // A calling job: only the workflow it names (R6) and the permissions it hands down (R5) are its own; the rest is judged in
+    // the called file.
+    return [...checkCalledWorkflow(file, id, job['uses']), ...checkPermissions(file, id, job, hostedOnly)];
   }
   return [
     ...checkRunsOn(file, id, job['runs-on'], hostedOnly),

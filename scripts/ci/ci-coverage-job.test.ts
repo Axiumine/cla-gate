@@ -10,7 +10,7 @@ import { makeRepo, tempDir } from '../code-caps/test-support.ts';
 import { CI_WORKFLOWS, repoText } from '../semgrep-rules/test-support.ts';
 import { expression, findOnPath, readText } from './lib/test-support.ts';
 
-// The required check `coverage` is a merge job. The whole suite under V8 coverage did not fit the 45 minutes the single job had
+// The check `coverage` is a merge job. The whole suite under V8 coverage did not fit the 45 minutes the single job had
 // on the slowest shared runner (2026-11-06), and the runner guard caps a job at 60 (R4), so the matrix `coverage-shard` runs a
 // quarter of the suite per leg (`vitest run --coverage --shard=i/4 --reporter=blob`) and `coverage` merges the four blobs with
 // `vitest run --merge-reports --coverage`, which applies the 100% thresholds of vitest.config.ts to the MERGED coverage. This file
@@ -130,10 +130,10 @@ test('a leg uploads its blob under its own name for a day, and fails when there 
   expect(shardNames.at(-3)).toBe(TESTS);
 });
 
-test('coverage keeps the exact name the branch protection requires, waits for the shards, and runs whatever they ended as', () => {
+test('coverage keeps its exact name, waits for the shards, and runs whatever they ended as', () => {
   expect(merge.name).toBe('coverage');
   expect(merge.needs).toBe('coverage-shard');
-  // A skipped required job counts as passing, and a job with `needs` is skipped when a needed job fails or is cancelled.
+  // A skipped job counts as passing for the workflow that calls it, and a job with `needs` is skipped when a needed job fails or is cancelled.
   expect(merge.if).toBe(expression('always()'));
   expect(merge.strategy).toBeUndefined();
   expect(merge['continue-on-error']).toBeUndefined();

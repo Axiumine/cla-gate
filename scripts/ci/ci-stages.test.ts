@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { requiredChecksProblems, requiredJobNames } from '../ci-contract/required.ts';
 import { compareNames } from '../code-caps/types.ts';
-import { ciJob, ROOT, repoText } from '../semgrep-rules/test-support.ts';
+import { ROOT, repoText } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
-import { findOnPath } from './lib/test-support.ts';
+import { expression } from './lib/test-support.ts';
 
-// Where each check runs (CONTRIBUTING.md, "Branches"; docs/decisions.md). Each stage is a workflow file with its own `on:`,
-// not a condition on a job, so a check runs because a commit moved to the branch that owns it, and only there. The commit
-// then travels: `testing` and `main` require the checks that ran on it at the stage before.
+// The release flow (CONTRIBUTING.md, "Releases"; docs/decisions.md). main is the only branch: the git hooks gate every commit and
+// every push, no pull request or push of a branch runs the CI workflows, and a pushed tag vX.Y.Z runs release.yml, which calls
+// the four checking workflows in order and publishes only when all of them are green. ci.yml, integration.yml, candidate.yml
+// and mutation.yml are reusable workflows (workflow_call, and workflow_dispatch for a run by hand): their `on:` holds no push
+// and no pull request, so nothing else starts them. scripts/ci-contract.test.ts applies the contract that `publish` cannot run
+// around a check; scripts/ci/ci-release.test.ts pins what the jobs of release.yml do.
 
 const WORKFLOWS = '.github/workflows';
 const file = (name: string) => `${WORKFLOWS}/${name}`;
@@ -23,17 +24,24 @@ const FILES = fs.readdirSync(path.join(ROOT, WORKFLOWS)).toSorted(compareNames);
 const workflowSchema = z.object({
   on: z.record(z.string(), z.unknown()),
   jobs: z.record(z.string(), z.unknown()),
+  concurrency: z.looseObject({ group: z.string() }).optional(),
 });
 const workflow = (name: string) => workflowSchema.parse(yamlOf(file(name)));
 
-test('the workflows are the three stages, the mutation gate, CodeQL, Scorecard and the source check of a promotion', () => {
+// Built from parts: scripts/docker/no-publication.test.ts fails on the permission to write packages anywhere under scripts/.
+const PACKAGES = 'packages';
+
+/** The four workflows that release.yml calls, in the order it runs them: the three checks side by side, then the mutation gate. */
+const CALLED = ['ci.yml', 'integration.yml', 'candidate.yml', 'mutation.yml'];
+
+test('the workflows are the release, the four it calls, CodeQL and Scorecard', () => {
   expect(FILES).toEqual([
     'candidate.yml',
     'ci.yml',
     'codeql.yml',
     'integration.yml',
     'mutation.yml',
-    'promotion-source.yml',
+    'release.yml',
     'scorecard.yml',
   ]);
 });
@@ -46,46 +54,57 @@ function triggers(name: string): Record<string, unknown> {
 }
 
 test.each([
-  // Pull requests into dev only: a promotion pull request carries code that already passed them, and its head commit holds the
-  // checks of its stage.
-  ['ci.yml', { pull_request: { branches: ['dev'] }, workflow_dispatch: null }],
-  ['integration.yml', { push: { branches: ['dev'] }, workflow_dispatch: null }],
-  ['candidate.yml', { push: { branches: ['testing'] }, workflow_dispatch: null }],
-  // In no stage until it is faster: a release tag or a person starts it.
-  ['mutation.yml', { push: { tags: ['v*'] }, workflow_dispatch: null }],
-  // The one workflow that runs again on a commit it has judged: the push runs give code scanning its baseline of dev, of
-  // testing (a promotion pull request is compared with the branch it goes into) and of the default branch.
-  ['codeql.yml', { pull_request: null, push: { branches: ['dev', 'testing', 'main'] }, workflow_dispatch: null }],
+  // The four called workflows start from release.yml or from a person, and from nothing else: no pull_request, no push.
+  ['ci.yml', { workflow_call: null, workflow_dispatch: null }],
+  ['integration.yml', { workflow_call: null, workflow_dispatch: null }],
+  // The one repository secret a called workflow reads, handed over by release.yml.
+  ['candidate.yml', { workflow_call: { secrets: { QODANA_TOKEN: { required: true } } }, workflow_dispatch: null }],
+  ['mutation.yml', { workflow_call: null, workflow_dispatch: null }],
+  // The one workflow that starts on a tag, and on nothing else.
+  ['release.yml', { push: { tags: ['v*'] } }],
+  // The two that run on a branch: code scanning wants the analysis of main as the baseline of a pull request, and Scorecard
+  // judges the default branch.
+  ['codeql.yml', { pull_request: null, push: { branches: ['main'] }, workflow_dispatch: null }],
   ['scorecard.yml', { push: { branches: ['main'] }, branch_protection_rule: null }],
-  // Only the pull requests that promote: `edited` judges again a pull request whose base is changed.
-  [
-    'promotion-source.yml',
-    { pull_request: { branches: ['testing', 'main'], types: ['opened', 'synchronize', 'reopened', 'edited'] } },
-  ],
 ])('%s is started by exactly these events', (name, events) => {
   expect(triggers(name)).toEqual(events);
 });
 
-test('no workflow runs on a schedule: a check runs because a commit moved or got a release tag', () => {
+test.each(CALLED)(
+  '%s has no pull_request, no push and no tag trigger: only release.yml or a person starts it',
+  (name) => {
+    const events = Object.keys(workflow(name).on);
+    expect(events).toContain('workflow_call');
+    expect(events).not.toContain('pull_request');
+    expect(events).not.toContain('push');
+    expect(repoText(file(name))).not.toMatch(/^ *(?:branches|tags):/m);
+  },
+);
+
+test('no workflow runs on a schedule: a check runs because a person pushed a commit or a release tag', () => {
   for (const name of FILES) {
     expect(Object.keys(workflow(name).on), name).not.toContain('schedule');
     expect(repoText(file(name)), name).not.toMatch(/^ *(?:- cron|tags-ignore):/m);
   }
 });
 
-test('a v* tag starts the mutation gate and nothing else (the maintainer, 2026-12-07)', () => {
-  expect(FILES.filter((name) => /^ *tags:/m.test(repoText(file(name))))).toEqual(['mutation.yml']);
+test('only release.yml starts on a tag, and only codeql.yml on a pull request', () => {
+  expect(FILES.filter((name) => /^ *tags:/m.test(repoText(file(name))))).toEqual(['release.yml']);
+  expect(FILES.filter((name) => 'pull_request' in workflow(name).on)).toEqual(['codeql.yml']);
 });
 
-test('of the CI workflows only CodeQL runs on a push to main: nothing a branch has judged is run again', () => {
+test('of the workflows only CodeQL and Scorecard run on a push to a branch, and only to main: the hooks gate everything else', () => {
   const names = z.array(z.string()).optional();
   const push = z.object({ branches: names, tags: names }).nullable().optional();
   // A push filter with tags and no branches starts for no branch; one with neither starts for every branch.
-  const onMain = FILES.filter((name) => {
+  const onBranch = FILES.filter((name) => {
     const filter = push.parse(workflow(name).on['push']);
-    return filter !== undefined && (filter?.branches?.includes('main') ?? filter?.tags === undefined);
+    return filter !== undefined && (filter?.branches !== undefined || filter?.tags === undefined);
   });
-  expect(onMain).toEqual(['codeql.yml', 'scorecard.yml']);
+  expect(onBranch).toEqual(['codeql.yml', 'scorecard.yml']);
+  for (const name of onBranch) {
+    expect(push.parse(workflow(name).on['push'])?.branches, name).toEqual(['main']);
+  }
 });
 
 test.each([
@@ -93,198 +112,75 @@ test.each([
   ['integration.yml', ['postgres', 'e2e', 'caddy', 'container']],
   ['candidate.yml', ['semgrep', 'trivy', 'leaks', 'postgres-parity', 'server-soak', 'qodana']],
   ['mutation.yml', ['mutation']],
-  ['promotion-source.yml', ['promotion-source']],
-])('the jobs of %s are the ones of its stage', (name, jobs) => {
+  ['release.yml', ['version', 'ci', 'integration', 'candidate', 'mutation', 'publish']],
+])('the jobs of %s are the ones of its place in the flow', (name, jobs) => {
   expect(Object.keys(workflow(name).jobs)).toEqual(jobs);
 });
 
-/** What each branch requires, and the workflows whose runs report those checks on the commit before it gets there. */
-const REQUIRED = [
-  { branch: 'dev', checks: ['static', 'coverage', 'codeql'], from: ['ci.yml', 'codeql.yml'] },
-  { branch: 'testing', checks: ['postgres', 'e2e'], from: ['integration.yml'] },
-  { branch: 'main', checks: ['semgrep', 'trivy', 'qodana', 'leaks', 'postgres-parity'], from: ['candidate.yml'] },
-];
+// --------------------------------------------------------------------------- the order of the release
 
-// The source check of a promotion is no stage: it judges the pull request itself, and both promotion targets require it.
-const PROMOTION_CHECK = 'promotion-source';
-const PROTECTED = REQUIRED.map((stage) =>
-  stage.branch === 'dev'
-    ? stage
-    : { ...stage, checks: [...stage.checks, PROMOTION_CHECK], from: [...stage.from, `${PROMOTION_CHECK}.yml`] },
-);
+const releaseJob = z.looseObject({
+  needs: z.union([z.string(), z.array(z.string())]).optional(),
+  uses: z.string().optional(),
+  secrets: z.unknown().optional(),
+  permissions: z.unknown().optional(),
+  if: z.unknown().optional(),
+  'continue-on-error': z.unknown().optional(),
+});
+const releaseJobs = z.record(z.string(), releaseJob).parse(workflow('release.yml').jobs);
+const needsOf = (id: string) => [new Map(Object.entries(releaseJobs)).get(id)?.needs ?? []].flat();
 
-test.each(PROTECTED)('every check that $branch requires is a job of its stage that cannot be skipped', (stage) => {
-  const workflows = stage.from.map((name) => ({ file: file(name), text: repoText(file(name)) }));
-  expect(requiredChecksProblems(workflows, stage.checks)).toEqual([]);
+test('release.yml reads the version first, then runs the three checks side by side, the mutation gate after them, and publishes last', () => {
+  expect(needsOf('version')).toEqual([]);
+  expect(needsOf('ci')).toEqual(['version']);
+  expect(needsOf('integration')).toEqual(['version']);
+  expect(needsOf('candidate')).toEqual(['version']);
+  // The mutation gate takes many hours: it starts only once the three cheaper checks are green.
+  expect(needsOf('mutation')).toEqual(['ci', 'integration', 'candidate']);
+  expect(needsOf('publish')).toEqual(['version', 'ci', 'integration', 'candidate', 'mutation']);
 });
 
-test('CLAUDE.md lists exactly those required checks, and no name is required twice', () => {
-  const all = REQUIRED.flatMap((stage) => stage.checks);
-  expect(new Set(all).size).toBe(all.length);
-  expect(requiredJobNames(repoText('CLAUDE.md'))).toEqual([...all, PROMOTION_CHECK]);
+test('the four jobs that call a workflow call one file each, of this directory, and the other two jobs call none', () => {
+  expect(Object.entries(releaseJobs).map(([id, job]) => [id, job.uses])).toEqual([
+    ['version', undefined],
+    ['ci', './.github/workflows/ci.yml'],
+    ['integration', './.github/workflows/integration.yml'],
+    ['candidate', './.github/workflows/candidate.yml'],
+    ['mutation', './.github/workflows/mutation.yml'],
+    ['publish', undefined],
+  ]);
 });
 
-// `postgres-parity` is required of `main` by the maintainer's decision of 2026-12-07, before it has proved stable.
-test.each(['server-soak', 'container', 'caddy'])('%s is required of no branch', (job) => {
-  expect(requiredJobNames(repoText('CLAUDE.md'))).not.toContain(job);
-});
-
-test('mutation is required of no branch until a full run takes 8 hours or less (the maintainer, 2026-12-07)', () => {
-  expect(requiredJobNames(repoText('CLAUDE.md'))).not.toContain('mutation');
-});
-
-// --------------------------------------------------------------------------- a stage runs on its own branch only
-// `workflow_dispatch` can start a stage on any branch, and a check counts for its commit wherever it ran. So a job of a
-// stage fails there before anything of the commit runs. A step and not an `if` on the job: a skipped job counts as passed.
-
-const GUARD = 'Require the stage branch';
-const STAGE_BRANCHES = [
-  ['integration.yml', 'refs/heads/dev'],
-  ['candidate.yml', 'refs/heads/testing'],
-] as const;
-const JOB_COUNTS = new Map([
-  ['integration.yml', 4],
-  ['candidate.yml', 6],
-]);
-
-/** The jobs of a stage: each one checks out the commit. */
-const guarded = (name: string) => Object.keys(workflow(name).jobs).map((id) => ({ id, job: ciJob(id) }));
-
-test.each(STAGE_BRANCHES)('every job of %s fails right after the checkout unless the ref is %s', (name, ref) => {
-  const scripts = new Set<string>();
-  expect(guarded(name)).toHaveLength(JOB_COUNTS.get(name) ?? 0);
-  for (const { id, job } of guarded(name)) {
-    const names = job.steps.map((each) => each.name);
-    const at = names.indexOf(GUARD);
-    expect(at, id).toBe(names.indexOf('Check out the repository') + 1);
+test('no job of release.yml has a condition or can fail softly: a skipped or soft job would let publish run without a check', () => {
+  for (const [id, job] of Object.entries(releaseJobs)) {
     expect(job.if, id).toBeUndefined();
     expect(job['continue-on-error'], id).toBeUndefined();
-    const step = job.steps.at(at);
-    expect(step?.if, id).toBeUndefined();
-    expect(step?.['continue-on-error'], id).toBeUndefined();
-    expect(step?.env, id).toEqual({ STAGE_REF: ref });
-    expect(step?.run, id).not.toContain('${{');
-    scripts.add(step?.run ?? '');
   }
-  expect(scripts.size).toBe(1);
 });
 
-/** Runs the guard of the first job of a stage in bash, with exactly the variables given and the stage's own STAGE_REF. */
-function guardStep(name: string, variables: Readonly<Record<string, string>>) {
-  const step = guarded(name)[0]?.job.steps.find((each) => each.name === GUARD);
-  const env = z.object({ STAGE_REF: z.string() }).parse(step?.env);
-  const result = spawnSync(findOnPath('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step?.run ?? ''], {
-    env: { PATH: path.dirname(findOnPath('bash')), ...env, ...variables },
-    encoding: 'utf8',
-  });
-  return { status: result.status, out: result.stdout };
-}
-
-test.each(STAGE_BRANCHES)('the guard of %s lets %s through, silently', (name, ref) => {
-  expect(guardStep(name, { GITHUB_REF: ref })).toEqual({ status: 0, out: '' });
+test('the one secret release.yml names is QODANA_TOKEN, handed to candidate.yml alone, and no job inherits secrets', () => {
+  expect(
+    Object.entries(releaseJobs).flatMap(([id, job]) => (job.secrets === undefined ? [] : [[id, job.secrets]])),
+  ).toEqual([['candidate', { QODANA_TOKEN: expression('secrets.QODANA_TOKEN') }]]);
+  expect(repoText(file('release.yml')).match(/\bsecrets\.\w+/g)).toEqual(['secrets.QODANA_TOKEN']);
+  expect(repoText(file('release.yml'))).not.toMatch(/secrets: *inherit/);
 });
 
-test.each(
-  STAGE_BRANCHES.flatMap(([name, ref]) =>
-    [
-      'refs/heads/main',
-      'refs/heads/feature',
-      `${ref}2`,
-      `${ref}/x`,
-      ref.replace('refs/heads/', 'refs/tags/'),
-      'refs/pull/1/merge',
-      ...STAGE_BRANCHES.map(([, other]) => other).filter((other) => other !== ref),
-      '',
-    ].map((other) => [name, other] as const),
-  ),
-)('the guard of %s is red for the ref %j and names it', (name, ref) => {
-  const run = guardStep(name, { GITHUB_REF: ref });
-  expect(run.status).toBe(1);
-  expect(run.out).toContain('::error title=Stage branch::');
-  expect(run.out).toContain(`not for '${ref}'`);
+test('release.yml holds contents: read, mutation adds actions: read for its skip decision, and publish alone writes', () => {
+  expect(yamlOf(file('release.yml'))).toMatchObject({ permissions: { contents: 'read' } });
+  expect(
+    Object.entries(releaseJobs).flatMap(([id, job]) => (job.permissions === undefined ? [] : [[id, job.permissions]])),
+  ).toEqual([
+    ['mutation', { actions: 'read', contents: 'read' }],
+    ['publish', { contents: 'write', [PACKAGES]: 'write', attestations: 'write', 'id-token': 'write' }],
+  ]);
 });
 
-test.each(STAGE_BRANCHES)('the guard of %s is red when the runner gives no ref at all', (name) => {
-  expect(guardStep(name, {}).status).toBe(1);
-});
-
-// --------------------------------------------------------------------------- the maintainer commands
-
-const rule = z.object({ type: z.string(), parameters: z.record(z.string(), z.unknown()).optional() });
-const ruleset = z.object({
-  name: z.string(),
-  target: z.literal('branch'),
-  enforcement: z.literal('active'),
-  bypass_actors: z.array(z.unknown()),
-  conditions: z.object({ ref_name: z.object({ include: z.array(z.string()), exclude: z.array(z.string()) }) }),
-  rules: z.array(rule),
-});
-const pullRequest = z.object({
-  allowed_merge_methods: z.array(z.string()),
-  required_approving_review_count: z.number(),
-  required_review_thread_resolution: z.boolean(),
-});
-const statusChecks = z.object({
-  strict_required_status_checks_policy: z.boolean(),
-  required_status_checks: z.array(z.object({ context: z.string(), integration_id: z.number() })),
-});
-/** The app id of GitHub Actions: a required check that only Actions may report. */
-const ACTIONS = 15_368;
-
-/** The body of each `gh api -X POST …/rulesets` of CONTRIBUTING.md that requires status checks. */
-function maintainerRulesets() {
-  return repoText('CONTRIBUTING.md')
-    .split("gh api -X POST repos/Axiumine/cla-gate/rulesets --input - <<'JSON'\n")
-    .slice(1)
-    .map((body): unknown => JSON.parse(body.slice(0, body.indexOf('JSON'))))
-    .filter((json) =>
-      z
-        .object({ rules: z.array(rule) })
-        .parse(json)
-        .rules.some((one) => one.type === 'required_status_checks'),
-    )
-    .map((json) => ruleset.parse(json));
-}
-
-const parametersOf = (each: z.infer<typeof ruleset>, type: string) =>
-  each.rules.find((one) => one.type === type)?.parameters;
-
-// Nothing runs `static` or `coverage` again after a merge, and a squash or rebase merge gives dev a new commit. Only a
-// strict `dev` (the pull request is up to date with it) makes that commit's tree the one the checks judged. A promotion is a
-// merge commit, so `testing` and `main` allow nothing else and must not require a linear history.
-test('the maintainer commands write one ruleset per branch, with the checks and the merge method of that branch', () => {
-  const written = maintainerRulesets().map((each) => {
-    const reviews = pullRequest.parse(parametersOf(each, 'pull_request'));
-    const checks = statusChecks.parse(parametersOf(each, 'required_status_checks'));
-    return {
-      name: each.name,
-      refs: each.conditions.ref_name,
-      bypass: each.bypass_actors,
-      rules: each.rules.map((one) => one.type),
-      merge: reviews.allowed_merge_methods,
-      approvals: reviews.required_approving_review_count,
-      resolved: reviews.required_review_thread_resolution,
-      strict: checks.strict_required_status_checks_policy,
-      checks: checks.required_status_checks,
-    };
-  });
-  expect(written).toEqual(
-    PROTECTED.map(({ branch, checks }) => ({
-      name: branch,
-      refs: { include: [`refs/heads/${branch}`], exclude: [] },
-      bypass: [],
-      rules: [
-        'deletion',
-        'non_fast_forward',
-        ...(branch === 'dev' ? ['required_linear_history'] : []),
-        'pull_request',
-        'required_status_checks',
-      ],
-      merge: branch === 'dev' ? ['squash', 'rebase'] : ['merge'],
-      approvals: 0,
-      resolved: true,
-      strict: branch === 'dev',
-      checks: checks.map((context) => ({ context, integration_id: ACTIONS })),
-    })),
-  );
+test('every workflow has a concurrency group of its own, so a called workflow never waits for the group of its caller', () => {
+  const prefix = (name: string) => workflow(name).concurrency?.group.split('-').at(0);
+  expect([...CALLED, 'release.yml'].map(prefix)).toEqual(['ci', 'integration', 'candidate', 'mutation', 'release']);
+  expect(new Set([...CALLED, 'release.yml'].map((name) => workflow(name).concurrency?.group)).size).toBe(5);
+  for (const name of [...CALLED, 'release.yml']) {
+    expect(yamlOf(file(name)), name).toMatchObject({ concurrency: { 'cancel-in-progress': false } });
+  }
 });

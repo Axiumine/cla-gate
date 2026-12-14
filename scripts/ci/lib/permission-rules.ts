@@ -9,32 +9,60 @@ const EXTRA_PERMISSIONS: ReadonlyMap<string, string> = new Map([
   ['id-token', 'write'],
 ]);
 
-/** Whether a permission is allowed: `contents: read` everywhere, `actions: read` in a job only, the extras in hosted-only files. */
-function isAllowed(key: string, level: unknown, hostedOnly: boolean, topLevel: boolean): boolean {
+/**
+ * The one job that may write: `publish` of release.yml pushes the container image, attests it and creates the GitHub Release
+ * (docs/ci-runners.md). Named by file and job, like LONG_JOB in runner-rules.ts, so that no other job (and no job of the same
+ * name in another file) gets these permissions. `id-token: write` is allowed to every hosted-only file already.
+ */
+const PUBLISH_JOB = { file: '.github/workflows/release.yml', job: 'publish' } as const;
+const PUBLISH_PERMISSIONS: ReadonlyMap<string, string> = new Map([
+  ['contents', 'write'],
+  ['packages', 'write'],
+  ['attestations', 'write'],
+]);
+
+/** Where a `permissions` value sits: the file it is in and the level it is at, which decide what it may hold. */
+interface Scope {
+  /** The file is a release, scorecard or CodeQL file: it may hold the extra permissions. */
+  readonly hostedOnly: boolean;
+  /** The workflow level, not a job. */
+  readonly topLevel: boolean;
+  /** The job is the `publish` job of release.yml. */
+  readonly publisher: boolean;
+}
+
+/**
+ * Whether a permission is allowed: `contents: read` everywhere, `actions: read` in a job only, the extras in hosted-only files,
+ * the write permissions of PUBLISH_JOB in that job only.
+ */
+function isAllowed(key: string, level: unknown, scope: Scope): boolean {
+  if (scope.publisher && PUBLISH_PERMISSIONS.get(key) === level) {
+    return true;
+  }
   if (key === 'contents') {
     return level === 'read';
   }
   if (key === 'actions') {
     // E20-S04: the `mutation` job lists the runs and jobs of its own repository (read only, GET only). Never the workflow level.
-    return !topLevel && level === 'read';
+    return !scope.topLevel && level === 'read';
   }
-  return hostedOnly && EXTRA_PERMISSIONS.get(key) === level;
+  return scope.hostedOnly && EXTRA_PERMISSIONS.get(key) === level;
 }
 
 /**
  * Problems with a `permissions` value. The workflow level must be a mapping holding contents: read; a job level
  * mapping only has to stay inside the allowed set (an override could otherwise escalate what the top level restricts).
  */
-function permissionProblems(value: unknown, hostedOnly: boolean, topLevel: boolean): string[] {
+function permissionProblems(value: unknown, scope: Scope): string[] {
   if (!isMapping(value)) {
     return [`permissions must be a mapping, found ${describe(value)}`];
   }
   const problems: string[] = [];
-  if (topLevel && value['contents'] !== 'read') {
+  if (scope.topLevel && value['contents'] !== 'read') {
     problems.push(`permissions need contents: read, found ${describe(value['contents'])}`);
   }
   for (const [key, level] of Object.entries(value)) {
-    if (!isAllowed(key, level, hostedOnly, topLevel)) {
+    if (!isAllowed(key, level, scope)) {
       problems.push(`permission ${printable(key)}: ${describe(level)} is not allowed`);
     }
   }
@@ -48,7 +76,8 @@ export function checkPermissions(file: string, job: string | null, holder: Mappi
       ? [{ file, job, rule: 'R5', message: 'top-level permissions are missing: add "permissions: contents: read"' }]
       : [];
   }
-  return permissionProblems(holder['permissions'], hostedOnly, job === null).map((problem) => ({
+  const scope = { hostedOnly, topLevel: job === null, publisher: file === PUBLISH_JOB.file && job === PUBLISH_JOB.job };
+  return permissionProblems(holder['permissions'], scope).map((problem) => ({
     file,
     job,
     rule: 'R5',

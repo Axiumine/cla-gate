@@ -15,8 +15,8 @@ import { type Fetcher, type Source, UndecidedError } from './skip-http.ts';
 // the threshold are not `success`, and because the newest run decides, an older pass on the same commit does not outrank a
 // newer failure: a shard that went red reruns every night until it passes.
 //
-// Only the schedule event can skip: a manual run was asked for by a person. No workflow has a schedule since the CI was split
-// by stage (docs/decisions.md), so today every leg runs. Everything that goes
+// Only the schedule event can skip: a manual run was asked for by a person. No workflow has a schedule since the CI
+// became the release flow (docs/decisions.md), so today every leg runs. Everything that goes
 // wrong while asking (network, a status other than 200, a rate limit, a shape that is not expected, a missing job, a cap)
 // means "do not skip", never a failure: a lost record costs time, not coverage. The only throw is for a shard name that is
 // not a shard of shards.ts, which is a bug of the caller and not a property of the lookup.

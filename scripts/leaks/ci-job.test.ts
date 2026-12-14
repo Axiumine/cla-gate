@@ -43,9 +43,8 @@ test('the job is named leaks, waits for no job, runs on the shared self-hosted r
   expect(job['timeout-minutes']).toBe(60);
 });
 
-test('the job runs on every push to testing and by hand, with no condition, so it can be a required check of main', () => {
-  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['push', 'workflow_dispatch']);
-  expect(workflow.on['push']).toEqual({ branches: ['testing'] });
+test('the job runs whenever candidate.yml does, a release or a run by hand, with no condition, so a release cannot go out without it', () => {
+  expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['workflow_call', 'workflow_dispatch']);
   expect(job.if).toBeUndefined();
 });
 
@@ -62,7 +61,6 @@ test('the steps are the standard setup, one browser, the build, the control, the
     'Preflight (runner capabilities)',
     'Keep tool state in the runner temp directory',
     'Check out the repository',
-    'Require the stage branch',
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Restore the Yarn cache',

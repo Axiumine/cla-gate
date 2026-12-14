@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# The mutation gate (E20-S04, E20-S05): by hand and on release tags `v*`. It belongs to no stage yet and no branch requires
-# it: it goes on the pushes to testing and becomes a required check of `main` once a full run takes 8 hours or less on a new
-# server (the maintainer, 2026-12-07). A tag starts this workflow and nothing else. GitHub offers a manual run only for a
-# workflow that the default branch has.
+# The mutation gate (E20-S04, E20-S05): the last check of a release and a run by hand. release.yml calls this file for every
+# pushed tag vX.Y.Z once ci.yml, integration.yml and candidate.yml are green, and publishes only when every shard passed
+# (CONTRIBUTING.md, "Releases"). A call from release.yml runs every shard and reuses the incremental cache; the inputs below
+# are for a run by hand only. GitHub offers a manual run only for a workflow that the default branch has.
 #
 # Runners: the job runs on the shared self-hosted runner, spelled as the literal list [self-hosted, Linux, X64, cla-ci].
 # docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
@@ -17,8 +17,8 @@
 name: Mutation
 
 on:
-  push:
-    tags: ["v*"]
+  # release.yml, for every pushed tag vX.Y.Z (every shard, no force).
+  workflow_call:
   # Manual run (E20-S04). `force` adds --force to the mutation run: needed after a snapshot or environment change, which
   # Stryker's incremental mode does not notice. `shard` runs one shard of the mutation job (all by default), to repeat a
   # failed one: a `choice` input, so GitHub itself refuses any value that is not in `options`, and the value only reaches

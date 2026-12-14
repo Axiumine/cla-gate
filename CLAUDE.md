@@ -29,8 +29,8 @@ Database: PostgreSQL on **`postgres.gio.lan`**. Never run Docker, directly or by
 | [`docs/toolchain.md`](docs/toolchain.md) | Tool evaluation, hook pipeline, CI jobs |
 | [`docs/tooling-gotchas.md`](docs/tooling-gotchas.md) | Tool traps, open verifications |
 | [`scripts/code-caps/README.md`](scripts/code-caps/README.md) | The structure-cap ratchet tool (`yarn caps`) |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | PR flow, commits, changelog, licences |
-| [`docs/ci-runners.md`](docs/ci-runners.md) | CI runner policy, fork-PR approval |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Push flow, releases, commits, licences |
+| [`docs/ci-runners.md`](docs/ci-runners.md) | CI runner policy |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes |
 | [`docs/EPICS_STORIES.md`](docs/EPICS_STORIES.md) | Work queue (`docs/epics/`); acceptance criteria are part of the definition of done |
 
@@ -46,8 +46,8 @@ Database: PostgreSQL on **`postgres.gio.lan`**. Never run Docker, directly or by
 6. **Migrations are forward-only.** Never edit a merged migration; add a new one.
 7. **No secrets in the repo or logs.** App private key, webhook secret, client secret, session secret live in env or a secret manager. Never log tokens, emails or request bodies. Do not store GitHub user tokens.
 8. **New dependency needs justification** (Knip, Trivy, supply-chain cost) **and an AGPLv3-compatible licence** ([list](CONTRIBUTING.md#licence-and-dependencies)). Do not disable Yarn's `npmMinimalAgeGate` (default 1 day).
-9. **Commit or push only when asked.** Do not rewrite history on shared branches.
-10. **Keep the documents true.** Every PR adds a line under `[Unreleased]` in `CHANGELOG.md`.
+9. **Commit or push only when asked.** Never rewrite history on `main`.
+10. **Keep the documents true.** Every change adds a line under `[Unreleased]` in `CHANGELOG.md`.
 
 ## Cross-cutting rules (detail: [`docs/architecture.md`](docs/architecture.md))
 
@@ -55,10 +55,10 @@ Database: PostgreSQL on **`postgres.gio.lan`**. Never run Docker, directly or by
 - Tenancy: every query filters by installation id; cross-tenant tests are mandatory.
 - Boundaries: validate every external input (HTTP, webhooks, GitHub API responses, env) with zod; share schemas through `src/shared`.
 
-## Branch protection
+## Branches and releases
 
-- Every change is a PR into `dev`; `testing`, then `main`, take a merge-commit PR.
-- Required checks: on dev `static`, `coverage`, `codeql`; on testing `postgres`, `e2e`; on main `semgrep`, `trivy`, `qodana`, `leaks`, `postgres-parity`; on testing, main `promotion-source` (fail closed).
-- Flow, unblock, commit policy: [`CONTRIBUTING.md`](CONTRIBUTING.md); runners, fork approval: [`docs/ci-runners.md`](docs/ci-runners.md).
+- `main` is the only branch; push to it directly (maintainer, 2026-12-14). The hooks gate every commit and push (`pre-push` runs `yarn gate`); no check or pull request is required.
+- A release is a tag `vX.Y.Z` on `main`: `release.yml` runs every check, then publishes the image and GitHub Release. Any red job stops it.
+- Flow, releases: [`CONTRIBUTING.md`](CONTRIBUTING.md); runners: [`docs/ci-runners.md`](docs/ci-runners.md).
 
-A changed decision updates its owning document in the same PR.
+A changed decision updates its owning document in the same commit.

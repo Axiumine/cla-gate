@@ -1,14 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (C) 2026 Giovanni Manzoni
 #
-# The integration stage: every push to dev, which is every merged pull request. These checks need Docker, a database or a
-# browser. Nothing here repeats what the pull request ran (ci.yml, codeql.yml), and nothing here runs again when the same
-# commit reaches testing or main (CONTRIBUTING.md, "Branches"). `postgres` and `e2e` are the exact job names that `testing`
-# requires: a promotion pull request from dev into `testing` needs both green on its head commit, the tip of dev.
-#
-# A run by hand can start this file on any branch, and a check counts for its commit wherever it was run. So every job fails
-# right after the checkout unless the ref is refs/heads/dev (the step `Require the stage branch`): a commit that never
-# reached dev does not collect these checks by mistake.
+# The integration checks of a release: the checks that need Docker, a database or a browser. release.yml calls this file for
+# every pushed tag vX.Y.Z, and the release is published only when every job here is green (CONTRIBUTING.md, "Releases").
+# The git hooks run the static checks and the coverage suite before every push; nothing here repeats them.
+# A run by hand is possible on any branch; the jobs that need the CI database run only where the environment ci-postgres
+# allows (main and the tags v*).
 #
 # Runners: every job runs on the shared self-hosted runner, the literal list [self-hosted, Linux, X64, cla-ci].
 # docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
@@ -24,17 +21,16 @@
 name: Integration
 
 on:
-  push:
-    branches: [dev]
-  # A run by hand, for a person who asks for one: on dev only (every job fails elsewhere).
+  # release.yml, for every pushed tag vX.Y.Z.
+  workflow_call:
+  # A run by hand, for a person who asks for one.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Another prefix than the other workflows': groups are repository-wide. A run in progress is not cancelled. GitHub keeps one
-# pending run per group, so of several merges in a row the newest waits and the ones between are dropped: those commits have no
-# checks and cannot be promoted, the newest one can.
+# Another prefix than the other workflows': groups are repository-wide, and the ref (a release tag) makes each release a
+# group of its own. A run in progress is not cancelled.
 concurrency:
   group: integration-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
@@ -45,13 +41,13 @@ env:
 
 jobs:
   # The tests that PGlite cannot run (lock waits, races between connections, pg-boss, a backend that dies, the roles) against
-  # real PostgreSQL 18 servers. The required check of `testing`, one job under the exact name `postgres`, with no `needs` and
-  # no `if`. The ordinary database tests are not here: `coverage` runs them on PGlite on the pull request, and
+  # real PostgreSQL 18 servers. A release check, one job under the exact name `postgres`, with no `needs` and
+  # no `if`. The ordinary database tests are not here: `coverage` runs them on PGlite (the pre-push gate and ci.yml), and
   # `postgres-parity` (candidate.yml) runs them on a real server once per candidate. scripts/ci/lib/real-postgres-files.ts
   # picks the files by what they use, so no list is written by hand.
   #   1. On the shared LAN server (postgres.gio.lan), as the role `cla_ci` (login, CREATEDB, no superuser, no CREATEROLE):
   #      every such file that touches no role. The URL is the secret CI_DATABASE_URL of the environment `ci-postgres`, which
-  #      only the branches dev and testing may use; it is in the env of two steps and never in GITHUB_ENV. `yarn ci:postgres
+  #      only main and the tags v* may use; it is in the env of two steps and never in GITHUB_ENV. `yarn ci:postgres
   #      lan` masks the password, refuses a server that is not 18 or a role that may change roles, and drops the CI databases
   #      older than any job may run (never a developer's `cla_test_<hex>`).
   #   2. In a container of this job (scripts/ci/postgres.ts: the pinned image, a random free loopback port above 32768, a
@@ -112,16 +108,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/dev
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -175,8 +161,8 @@ jobs:
         if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
         run: yarn ci:postgres stop
 
-  # Browser tests (E20-S06), `yarn e2e` against the built server on a migrated PostgreSQL 18. A required check of `testing`
-  # (the maintainer's stage allocation, 2026-12-06). There is no job-level `container:`
+  # Browser tests (E20-S06), `yarn e2e` against the built server on a migrated PostgreSQL 18. A release check.
+  # There is no job-level `container:`
   # and no `services:` (docs/ci-runners.md, rule R7): scripts/ci/postgres.ts starts the database and scripts/ci/e2e.ts starts
   # the pinned Playwright image, both from `run:` steps, with per-run names, a random free loopback port, and a cleanup step
   # that runs even when the job fails or is cancelled. The image is Microsoft's Playwright image at the tag of the
@@ -186,7 +172,7 @@ jobs:
   # is how it reaches the database on the host's loopback and how the application under test listens on a random port above
   # 32768; it runs as the runner user, so nothing it writes in the workspace is out of the runner's reach. The application
   # gets random throw-away secrets from playwright.config.ts: the job uses no repository or environment secret. Its database
-  # stays in a container until a `postgres` run on dev has shown that this runner reaches the LAN server. The application
+  # stays in a container until a `postgres` run has shown that this runner reaches the LAN server. The application
   # connects as the container's superuser, like the role tests of `postgres` do. The report and the traces are uploaded when a
   # step fails. The second Playwright step regenerates the baselines twice and fails when the two results differ, which is
   # the proof that a baseline is byte-stable, and then fails when git status of the baseline directory is not clean, which
@@ -243,16 +229,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/dev
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -326,8 +302,8 @@ jobs:
         if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
         run: yarn ci:postgres stop
 
-  # The reverse proxy's configuration (E19-S05). Not a required check: it joins the `container` job of E19-S08 when that job exists
-  # and is stable. `yarn ci:caddy validate` runs `caddy validate` on docker/Caddyfile in a throw-away container of the pinned Caddy
+  # The reverse proxy's configuration (E19-S05). A release check like every job here; it may join the `container` job of
+  # E19-S08 later. `yarn ci:caddy validate` runs `caddy validate` on docker/Caddyfile in a throw-away container of the pinned Caddy
   # image (the one docker-compose.yml runs, a test keeps them equal), once for https://localhost and once for
   # https://cla.example.com: no network, no published port, no certificate requested, the runner user's own uid, a per-run
   # container name and the label cla-gate.ci=caddy. `docker run --rm` removes the container when it stops; the last step removes
@@ -382,16 +358,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/dev
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -419,8 +385,7 @@ jobs:
         if: ${{ always() && env.CLA_CADDY_CONTAINER != '' }}
         run: yarn ci:caddy stop
 
-  # The container smoke test (E19-S08). Not a required check: it becomes one only once it has been stable (CONTRIBUTING.md,
-  # Repository protection). It builds the image from the checkout and starts the operator stack of docker-compose.yml on the
+  # The container smoke test (E19-S08). A release check like every job here (CONTRIBUTING.md, Releases). It builds the image from the checkout and starts the operator stack of docker-compose.yml on the
   # runner's Docker daemon, with the real scripts/init-secrets.sh, and reads it from outside: setup-mode boot, hardening and
   # role separation on the stack of the global setup, then the scenarios of E19-S12, each on a stack of its own under its own
   # compose project name and volumes (configured mode, failure injection, backup and restore, the `tls` profile) (`yarn smoke`,
@@ -487,16 +452,6 @@ jobs:
         with:
           persist-credentials: false
           clean: true
-      - name: Require the stage branch
-        shell: bash
-        env:
-          STAGE_REF: refs/heads/dev
-        run: |
-          set -eu
-          if [ "${GITHUB_REF:-}" != "$STAGE_REF" ]; then
-            echo "::error title=Stage branch::these checks run for $STAGE_REF only, not for '${GITHUB_REF:-}'"
-            exit 1
-          fi
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
