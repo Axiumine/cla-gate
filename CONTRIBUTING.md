@@ -68,7 +68,7 @@ Repo: `Axiumine/cla-gate` (public, default branch `main`). State read 2026-12-14
 - `main` keeps the classic branch protection, admins included: linear history, no force-push, no deletion, conversations resolved on a pull request. It has no required status check, no required pull request and no required review (single maintainer; a self-approval is impossible), so the maintainer pushes to it directly.
 - The organisation's ruleset "default branch: no deletion, no force-push" covers every default branch (`~DEFAULT_BRANCH` and `refs/heads/main`) and is disabled today, so the classic protection gives `main` both blocks.
 - The organisation's tag ruleset "v* tags: no deletion, no move" is active, with no bypass actors: a release tag can never be deleted, updated or moved. A published version is permanent, and a failed release is followed by the next patch version.
-- The repository ruleset "CodeQL code scanning" (tool CodeQL, alerts of level error and security alerts of severity high or higher block the merge) now covers `main` only. It refuses a direct push of a commit that CodeQL has not analysed ("Code scanning is waiting for results from CodeQL", GH013, seen 2026-12-14), so while it is active a change reaches `main` through a pull request, whose `codeql` run gives those results.
+- The repository has no ruleset of its own. The one named "CodeQL code scanning" was deleted on 2026-12-14 (maintainer), because it refused every direct push: GitHub wants CodeQL's results for a commit before it lets the commit in. CodeQL still runs on every push to `main` and every pull request and reports alerts, but it blocks neither a push nor a release, so look at the open alerts before you tag (Maintainer commands).
 - The GitHub Environment `ci-postgres` (secret `CI_DATABASE_URL`) allows the branch `main` and the tags `v*`.
 - **A hook can be skipped, a release cannot.** Because nothing on GitHub stops a push that skipped the hooks, `release.yml` is the backstop: it runs every check, the slow ones the hooks do not run included, and publishes only when all are green. Its jobs fail closed: `qodana` is red when `QODANA_TOKEN` is missing (never skipped), `postgres`, `postgres-parity` and `server-soak` are red without the secret `CI_DATABASE_URL` or when the [LAN PostgreSQL server](docs/ci-runners.md#the-lan-postgresql-server) does not answer, and `coverage` and `codeql` close a matrix and are red unless every leg succeeded. `coverage` merges the reports of the `coverage shard (i/4)` jobs; it must keep running when a shard fails (`if: always()`), so that a failed shard fails it instead of skipping it, which would let a release through. These jobs are real ones, never placeholders that always pass.
 - No `qodana` token, no database: no release. Renew the secret (Maintainer commands) or bring the server back, then re-run the failed jobs. There is no skip and no emergency unblock for a release.
@@ -101,19 +101,12 @@ Repository settings are not changed by a commit, so the maintainer runs these, w
    JSON
    ```
 
-3. A ruleset with a code scanning rule (tool CodeQL, alerts of level error and security alerts of severity high or higher block the merge), no bypass actors, active, on `main`. Read-back second:
+3. The open CodeQL alerts, to read before a release tag (no output means none):
 
    ```sh
-   gh api -X POST repos/Axiumine/cla-gate/rulesets --input - <<'JSON'
-   {"name": "CodeQL code scanning", "target": "branch", "enforcement": "active",
-    "conditions": {"ref_name": {"include": ["refs/heads/main"], "exclude": []}},
-    "rules": [{"type": "code_scanning", "parameters": {"code_scanning_tools": [
-      {"tool": "CodeQL", "alerts_threshold": "errors", "security_alerts_threshold": "high_or_higher"}]}}]}
-   JSON
-   gh api repos/Axiumine/cla-gate/rulesets --jq '.[] | {id, name, enforcement}'
+   gh api 'repos/Axiumine/cla-gate/code-scanning/alerts?state=open&ref=refs/heads/main' --jq '.[] | {number, rule: .rule.id, severity: .rule.security_severity_level, path: .most_recent_instance.location.path}'
    ```
 
-   It exists already; this is how to make it again. Lift it in an emergency with `gh api -X PUT repos/Axiumine/cla-gate/rulesets/<id> -f enforcement=disabled` (and back to `active` afterwards).
 4. The environment `ci-postgres` allows `main` and the tags `v*` (read-back first, then the rule for the tags; the one for `main` is made the same way with `type=branch`):
 
    ```sh
