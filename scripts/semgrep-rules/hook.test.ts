@@ -48,7 +48,8 @@ test('without Semgrep on the PATH the hook skips that job and still runs the oth
   const { repo, bin, calls } = setup(false);
   const result = pushGate(repo, bin);
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain('semgrep · by condition');
+  // Lefthook pads the job names of its summary, so that they line up.
+  expect(result.stdout).toMatch(/semgrep +· by condition/);
   expect(readText(calls).split('\n')).not.toContain('semgrep');
   expect(readText(calls).split('\n')).toContain('lint:eslint');
 });
