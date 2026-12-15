@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { PORT_MAX, PORT_MIN, pickSystemFreePort } from '../ci/lib/ports.ts';
@@ -125,12 +124,13 @@ test('the names that are fixtures are flat lower-case html files, and the rest i
   expect(fixtureName('/..%2fpage.html')).toBeUndefined();
 });
 
-test('the server listens on the loopback interface only', async () => {
+// 127.0.0.2 is a loopback address like 127.0.0.1 (Linux routes all of 127.0.0.0/8 to `lo`): a server bound to 127.0.0.1
+// refuses there, one bound to every interface answers. The probe used to go to the host's LAN address instead, which a
+// runner that filters its own LAN traffic silently drops, so the test waited for its timeout (the hardened runner,
+// 2026-12-15); this one never leaves the loopback interface.
+test('the server listens on 127.0.0.1 only', async () => {
   const server = await serving(withPages());
   const { port } = new URL(server.origin);
-  const external = Object.values(os.networkInterfaces())
-    .flat()
-    .find((each) => each?.family === 'IPv4' && !each.internal)?.address;
   const attempt = (host: string) =>
     new Promise<string>((resolve) => {
       const socket = net.connect({ host, port: Number(port) }, () => {
@@ -142,8 +142,7 @@ test('the server listens on the loopback interface only', async () => {
       });
     });
   expect(await attempt('127.0.0.1')).toBe('connected');
-  // A machine without a non-loopback IPv4 address has nothing to try: the loopback check above still holds.
-  expect(external === undefined ? 'ECONNREFUSED' : await attempt(external)).toBe('ECONNREFUSED');
+  expect(await attempt('127.0.0.2')).toBe('ECONNREFUSED');
 });
 
 test('closing frees the port, even with a connection still open', async () => {

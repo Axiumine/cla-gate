@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI on a rootless Docker daemon (the runner `pcgio-org-ci` since its hardening of 2026-12-15): the Playwright container of `e2e` runs as `0:0` when `docker info` reports `name=rootless`, because there the container's root is the runner user and any other uid a sub-uid that cannot write the workspace; the `psql` shim of the provisioning tests names the daemon from `DOCKER_HOST`, which the script's bare environment does not carry.
 - CI: the label `cla-ci`, which picks the runner of every self-hosted job, moved from `proxmox1-gio-home-github-ci` to `pcgio-org-ci`, the maintainer's workstation, when `proxmox1` went offline during the release of `v0.1.1` (`docs/ci-runners.md`, `docs/decisions.md`).
 
+### Fixed
+
+- Tests: the loopback-only check of the leaks fixture server probes 127.0.0.2 instead of the host's LAN address, which a runner that filters its own LAN traffic drops without an answer (the test waited for its 60 s timeout on the hardened runner).
+
 ## [0.1.1] - 2026-12-15
 
 The first published release. `v0.1.0` was tagged but never published, because its release run failed (below); everything listed under [0.1.0] ships in this release.
