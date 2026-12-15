@@ -152,6 +152,57 @@ test.each([['work/repo'], ['/home/x:/etc'], ['/home/x\ny']])(
   },
 );
 
+test('run asks the daemon whether it is rootless before anything else touches docker', async () => {
+  const { deps, docker } = fakes(0);
+  const { io } = collectIo();
+  expect(await runE2eCli(['run', 'yarn', 'e2e'], ACTIONS, io, deps)).toBe(0);
+  expect(docker.calls.map((call) => [call.file, call.args])).toEqual([
+    ['docker', ['info', '--format', '{{json .SecurityOptions}}']],
+  ]);
+});
+
+// A rootless daemon maps the container's root to the runner user and any other uid to a sub-uid that cannot write the
+// workspace (`EACCES: permission denied, mkdir '/work/test-results'`, run 49576433059): there the container runs as 0:0.
+test.each([
+  ['["name=seccomp,profile=builtin","name=rootless","name=cgroupns"]\n', '0:0'],
+  ['["name=apparmor","name=seccomp,profile=builtin","name=cgroupns"]\n', '1001:121'],
+  ['null\n', '1001:121'],
+])('a daemon with the security options %j runs the container as %s', async (options, user) => {
+  const { deps, runs } = fakes(
+    0,
+    { uid: 1001, gid: 121 },
+    '/home/runner/work/r',
+    fakeDocker([['info', [ok(options)]]]),
+  );
+  const { io } = collectIo();
+  expect(await runE2eCli(['run', 'yarn', 'e2e'], ACTIONS, io, deps)).toBe(0);
+  expect(runs.map((each) => each.args)).toEqual([
+    runArguments({ name: NAME, image: IMAGE, workspace: '/home/runner/work/r', user, ci: 'true' }, ['yarn', 'e2e']),
+  ]);
+});
+
+test('on a rootless daemon the ids of the current user are not needed', async () => {
+  const docker = fakeDocker([['info', [ok('["name=rootless"]\n')]]]);
+  const { deps, runs } = fakes(0, { uid: -1, gid: -1 }, '/home/runner/work/r', docker);
+  const { io } = collectIo();
+  expect(await runE2eCli(['run', 'yarn', 'e2e'], ACTIONS, io, deps)).toBe(0);
+  expect(runs).toHaveLength(1);
+});
+
+test('run stops with the first line of the error when docker info fails, and starts no container', async () => {
+  const docker = fakeDocker([
+    ['info', [fail('Cannot connect to the Docker daemon at unix:///run/user/1003/docker.sock\nmore')]],
+  ]);
+  const { deps, events } = fakes(0, { uid: 1001, gid: 121 }, '/home/runner/work/r', docker);
+  const { io, err } = collectIo();
+  expect(await runE2eCli(['run', 'yarn', 'e2e'], ACTIONS, io, deps)).toBe(1);
+  expect(events).toEqual([]);
+  expect(err.join('\n')).toContain(
+    'docker info failed: Cannot connect to the Docker daemon at unix:///run/user/1003/docker.sock',
+  );
+  expect(err.join('\n')).not.toContain('more');
+});
+
 test.each([[{ uid: -1, gid: 5 }], [{ uid: 5, gid: -1 }]])(
   'run refuses a system without numeric ids (%j)',
   async (user) => {

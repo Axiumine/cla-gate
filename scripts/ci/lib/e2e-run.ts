@@ -41,7 +41,8 @@ export function isMountable(workspace: string): boolean {
  * `docker run` for one command in the pinned image. `--init` reaps the browser processes, `--ipc=host` keeps Chromium
  * from running out of shared memory, and `--network host` lets the container reach the database that
  * `yarn ci:postgres start` published on the host's loopback (the application and the browser then listen there on a
- * random port above 32768). The command runs as the runner user, never as root. DATABASE_URL has no value here: docker
+ * random port above 32768). The command runs as the runner user on the host, never as root there: `user` is the current
+ * user's ids on a daemon run by root and 0:0 on a rootless one, whose root is the runner user (e2e-cli.ts). DATABASE_URL has no value here: docker
  * takes it from its own environment, so the password never shows in the process list.
  */
 export function runArguments(options: RunOptions, command: readonly string[]): string[] {

@@ -174,7 +174,8 @@ jobs:
   # package fails until this line is bumped with it. The browsers of the image are the only place visual baselines come from
   # (yarn e2e:update runs the same image), and its Node is the repository's own. The container shares the host network, which
   # is how it reaches the database on the host's loopback and how the application under test listens on a random port above
-  # 32768; it runs as the runner user, so nothing it writes in the workspace is out of the runner's reach. The application
+  # 32768; it runs as the runner user on the host (as 0:0 in the container on a rootless daemon, whose root is the runner user),
+  # so nothing it writes in the workspace is out of the runner's reach. The application
   # gets random throw-away secrets from playwright.config.ts: the job uses no repository or environment secret. Its database
   # stays in a container until a `postgres` run has shown that this runner reaches the LAN server. The application
   # connects as the container's superuser, like the role tests of `postgres` do. The report and the traces are uploaded when a

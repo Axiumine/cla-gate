@@ -56,7 +56,12 @@ function containerClient(): string | undefined {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cla-provision-'));
   tempDirectories.push(directory);
   const forwarded = FORWARDED.map((name) => `-e ${name}`).join(' ');
-  const shim = `#!/bin/sh\nexec docker exec -i ${forwarded} ${container} psql "$@"\n`;
+  // The script runs with a bare environment, without DOCKER_HOST: on a runner whose daemon is found through it (the rootless
+  // one of the hardened runner, 2026-12-15) the shim names the daemon itself, or docker looks for /run/docker.sock.
+  const host = process.env['DOCKER_HOST'] ?? '';
+  const quoted = host.replaceAll("'", "'\\''");
+  const daemon = host === '' ? '' : ` --host '${quoted}'`;
+  const shim = `#!/bin/sh\nexec docker${daemon} exec -i ${forwarded} ${container} psql "$@"\n`;
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- test helper: a file inside a directory made by mkdtemp above
   fs.writeFileSync(path.join(directory, 'psql'), shim, { mode: 0o755 });
   return directory;

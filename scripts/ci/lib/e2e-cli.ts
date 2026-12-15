@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { printable } from '../../code-caps/types.ts';
-import { ownedName, removeOwned } from './container-owner.ts';
+import { firstLine, ownedName, removeOwned } from './container-owner.ts';
 import type { E2eDeps } from './e2e-deps.ts';
 import { E2E_OWNER, IMAGE_PATTERN, IMAGE_VARIABLE, isMountable, runArguments } from './e2e-run.ts';
 import { type Env, variable } from './env.ts';
@@ -30,11 +30,28 @@ function settings(env: Env, deps: E2eDeps) {
       `the working directory "${printable(workspace)}" cannot be mounted: it must be absolute and have no ":"`,
     );
   }
+  return { image, database, workspace, ci: env['CI'] ?? '' };
+}
+
+/**
+ * The `--user` of the container: whoever it runs as must own what it writes in the mounted workspace. A rootless daemon
+ * (the hardened runner since 2026-12-15) maps the container's root to the runner user on the host and every other uid to a
+ * sub-uid that cannot write the workspace, so there it is `0:0`; a daemon run by root keeps the ids, so there it is the
+ * current user's. Either way the processes are the runner user's on the host, never root.
+ */
+async function containerUser(deps: E2eDeps): Promise<string> {
+  const info = await deps.exec('docker', ['info', '--format', '{{json .SecurityOptions}}']);
+  if (info.code !== 0) {
+    throw new Error(`docker info failed: ${firstLine(info.stderr)}`);
+  }
+  if (info.stdout.includes('name=rootless')) {
+    return '0:0';
+  }
   const { uid, gid } = deps.user();
   if (uid < 0 || gid < 0) {
     throw new Error('the Playwright container must run as the current user, and this system has no numeric user id');
   }
-  return { image, database, workspace, user: `${uid}:${gid}`, ci: env['CI'] ?? '' };
+  return `${uid}:${gid}`;
 }
 
 /** The command after `run`; a single leading `--` is only a separator. */
@@ -43,7 +60,8 @@ function commandOf(args: readonly string[]): readonly string[] {
 }
 
 async function runCommand(command: readonly string[], env: Env, io: Io, deps: E2eDeps): Promise<number> {
-  const { image, database, workspace, user, ci } = settings(env, deps);
+  const { image, database, workspace, ci } = settings(env, deps);
+  const user = await containerUser(deps);
   const name = ownedName(E2E_OWNER, env, deps.randomHex(4));
   // The name goes to the next steps before docker runs: a cancelled step can still be cleaned up by `stop`.
   sinkFor(env, io, deps.appendFile).set(CONTAINER_VARIABLE, name);
