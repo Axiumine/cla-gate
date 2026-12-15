@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI: the label `cla-ci`, which picks the runner of every self-hosted job, moved from `proxmox1-gio-home-github-ci` to `pcgio-org-ci`, the maintainer's workstation, when `proxmox1` went offline during the release of `v0.1.1` (`docs/ci-runners.md`, `docs/decisions.md`).
+
 ## [0.1.1] - 2026-12-15
 
 The first published release. `v0.1.0` was tagged but never published, because its release run failed (below); everything listed under [0.1.0] ships in this release.

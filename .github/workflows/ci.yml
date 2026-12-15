@@ -9,7 +9,7 @@
 # branch runs any of them; codeql.yml and scorecard.yml are the only workflows that do.
 #
 # Runners: every job here runs on one of the maintainer's persistent, shared, self-hosted runners, the one that carries
-# the custom label cla-ci (proxmox1-gio-home-github-ci, since 2026-11-28), spelled as the literal list
+# the custom label cla-ci (pcgio-org-ci since 2026-12-15, proxmox1-gio-home-github-ci before), spelled as the literal list
 # [self-hosted, Linux, X64, cla-ci] and never as an expression. No pull request starts a job on that shared host: only a
 # pushed release tag (maintainers only) and a run by hand do.
 # docs/ci-runners.md is the policy, and `yarn ci:runners` (the static job runs it) enforces it on this directory.
