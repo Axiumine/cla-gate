@@ -97,15 +97,22 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
 
+  # CI_DATABASE_URL is a secret of the environment ci-postgres, not of the repository: this job cannot read it (a calling job
+  # has no `environment`), but it must name it, or the jobs of the called file that do set the environment get an empty
+  # string. GitHub resolves the value there, from the environment ("The caller workflow must still pass the secret"; the
+  # release of v0.1.0 failed on this, 2026-12-15).
   integration:
     needs: version
     uses: ./.github/workflows/integration.yml
+    secrets:
+      CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 
   candidate:
     needs: version
     uses: ./.github/workflows/candidate.yml
     secrets:
       QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+      CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 
   mutation:
     needs: [ci, integration, candidate]

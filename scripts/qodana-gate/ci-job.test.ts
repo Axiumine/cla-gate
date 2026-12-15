@@ -83,7 +83,10 @@ test('the runner guard accepts candidate.yml, whose one GitHub-hosted job is qod
 test('only a release or a run by hand runs Qodana: no pull request, and so no fork, ever reaches the job or its secret', () => {
   expect(ciJobs().filter(([id]) => id === 'qodana')).toHaveLength(1);
   expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['workflow_call', 'workflow_dispatch']);
-  expect(workflow.on['workflow_call']).toEqual({ secrets: { QODANA_TOKEN: { required: true } } });
+  // CI_DATABASE_URL is for `postgres-parity` and `server-soak` (scripts/ci/ci-stages.test.ts), never for this job.
+  expect(workflow.on['workflow_call']).toEqual({
+    secrets: { QODANA_TOKEN: { required: true }, CI_DATABASE_URL: { required: true } },
+  });
 });
 
 test('the steps are the token gate, the standard setup, the scan and the SARIF upload, in that order', () => {

@@ -21,8 +21,12 @@
 name: Integration
 
 on:
-  # release.yml, for every pushed tag vX.Y.Z.
+  # release.yml, for every pushed tag vX.Y.Z. CI_DATABASE_URL is a secret of the environment ci-postgres (the job `postgres`):
+  # a called workflow sees an environment secret only when its caller names it, and is given an empty string otherwise.
   workflow_call:
+    secrets:
+      CI_DATABASE_URL:
+        required: true
   # A run by hand, for a person who asks for one.
   workflow_dispatch:
 

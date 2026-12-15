@@ -26,9 +26,13 @@ name: Candidate
 
 on:
   # release.yml, for every pushed tag vX.Y.Z. QODANA_TOKEN is the one repository secret this file reads (the job `qodana`).
+  # CI_DATABASE_URL is a secret of the environment ci-postgres (`postgres-parity`, `server-soak`): a called workflow sees an
+  # environment secret only when its caller names it, and is given an empty string otherwise.
   workflow_call:
     secrets:
       QODANA_TOKEN:
+        required: true
+      CI_DATABASE_URL:
         required: true
   # A run by hand, for a person who asks for one.
   workflow_dispatch:

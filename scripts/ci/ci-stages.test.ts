@@ -56,9 +56,15 @@ function triggers(name: string): Record<string, unknown> {
 test.each([
   // The four called workflows start from release.yml or from a person, and from nothing else: no pull_request, no push.
   ['ci.yml', { workflow_call: null, workflow_dispatch: null }],
-  ['integration.yml', { workflow_call: null, workflow_dispatch: null }],
+  ['integration.yml', { workflow_call: { secrets: { CI_DATABASE_URL: { required: true } } }, workflow_dispatch: null }],
   // The one repository secret a called workflow reads, handed over by release.yml.
-  ['candidate.yml', { workflow_call: { secrets: { QODANA_TOKEN: { required: true } } }, workflow_dispatch: null }],
+  [
+    'candidate.yml',
+    {
+      workflow_call: { secrets: { QODANA_TOKEN: { required: true }, CI_DATABASE_URL: { required: true } } },
+      workflow_dispatch: null,
+    },
+  ],
   ['mutation.yml', { workflow_call: null, workflow_dispatch: null }],
   // The one workflow that starts on a tag, and on nothing else.
   ['release.yml', { push: { tags: ['v*'] } }],
@@ -158,11 +164,21 @@ test('no job of release.yml has a condition or can fail softly: a skipped or sof
   }
 });
 
-test('the one secret release.yml names is QODANA_TOKEN, handed to candidate.yml alone, and no job inherits secrets', () => {
+// An environment secret reaches a job of a called workflow only when the caller names it: without that line `postgres`,
+// `postgres-parity` and `server-soak` read an empty CI_DATABASE_URL and the release fails (v0.1.0, 2026-12-15).
+test('release.yml names QODANA_TOKEN for candidate.yml and CI_DATABASE_URL for the two files of the LAN jobs, and no job inherits secrets', () => {
+  const database = { CI_DATABASE_URL: expression('secrets.CI_DATABASE_URL') };
   expect(
     Object.entries(releaseJobs).flatMap(([id, job]) => (job.secrets === undefined ? [] : [[id, job.secrets]])),
-  ).toEqual([['candidate', { QODANA_TOKEN: expression('secrets.QODANA_TOKEN') }]]);
-  expect(repoText(file('release.yml')).match(/\bsecrets\.\w+/g)).toEqual(['secrets.QODANA_TOKEN']);
+  ).toEqual([
+    ['integration', database],
+    ['candidate', { QODANA_TOKEN: expression('secrets.QODANA_TOKEN'), ...database }],
+  ]);
+  expect(repoText(file('release.yml')).match(/\bsecrets\.\w+/g)).toEqual([
+    'secrets.CI_DATABASE_URL',
+    'secrets.QODANA_TOKEN',
+    'secrets.CI_DATABASE_URL',
+  ]);
   expect(repoText(file('release.yml'))).not.toMatch(/secrets: *inherit/);
 });
 

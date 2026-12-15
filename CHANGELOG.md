@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The release workflow passes the secret `CI_DATABASE_URL` of the environment `ci-postgres` to `integration.yml` and `candidate.yml`, which now declare it. Without that a called workflow reads an environment secret as an empty string, so the release of `v0.1.0` failed in `postgres` (the LAN database jobs) and published nothing; runs by hand were not affected.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
