@@ -129,7 +129,7 @@ jobs:
           base="$(mktemp -d "$RUNNER_TEMP/semgrep.XXXXXX")"
           export PIPX_HOME="$base/pipx" PIPX_BIN_DIR="$base/bin" PIPX_MAN_DIR="$base/man"
           export SEMGREP_SETTINGS_FILE="$base/settings.yml" SEMGREP_LOG_FILE="$base/semgrep.log"
-          pipx install semgrep==1.183.0
+          pipx install semgrep==1.190.0
           {
             echo "SEMGREP_SETTINGS_FILE=$SEMGREP_SETTINGS_FILE"
             echo "SEMGREP_LOG_FILE=$SEMGREP_LOG_FILE"

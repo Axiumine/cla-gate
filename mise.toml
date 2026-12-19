@@ -13,5 +13,5 @@
 # keeps the two versions equal.
 [tools]
 node = "26.13.0"
-"pipx:semgrep" = "1.183.0"
+"pipx:semgrep" = "1.190.0"
 "aqua:aquasecurity/trivy" = "0.76.1"
