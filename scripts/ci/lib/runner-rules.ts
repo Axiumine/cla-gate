@@ -4,16 +4,18 @@ import { printable } from '../../code-caps/types.ts';
 import { describe, isList, isMapping, type Mapping, type Violation } from './guard-types.ts';
 
 const HOSTED_RUNNER = 'ubuntu-24.04';
-/** `cla-ci` is the custom label of the one organisation runner this repository's jobs run on (docs/ci-runners.md). */
-const SELF_HOSTED_RUNNER: readonly string[] = ['self-hosted', 'Linux', 'X64', 'cla-ci'];
+/** The default labels of the maintainer's Linux runners: any of them takes a job (docs/ci-runners.md). */
+const SELF_HOSTED_RUNNER: readonly string[] = ['self-hosted', 'Linux', 'X64'];
 const SELF_HOSTED_JSON = JSON.stringify(SELF_HOSTED_RUNNER);
 /**
  * The one `runs-on` expression allowed, character for character: a Dependabot pull request goes to the CI host outside the LAN
- * (label `dependabot-ci`), everything else to a GitHub-hosted runner. Only in the files of ROUTED_FILES, the two that run on a
- * pull request (docs/ci-runners.md, Dependabot pull requests).
+ * (label `dependabot-ci`), everything else to a GitHub-hosted runner. Only in the files of ROUTED_FILES, the ones with a job
+ * that runs on a pull request (docs/ci-runners.md, Dependabot pull requests).
  */
 const DEPENDABOT_ROUTING = `\${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}`;
-const ROUTED_FILES: ReadonlySet<string> = new Set(['.github/workflows/codeql.yml', '.github/workflows/pr.yml']);
+const ROUTED_FILES: ReadonlySet<string> = new Set(
+  ['codeql', 'pr', 'pr-agent'].map((name) => `.github/workflows/${name}.yml`),
+);
 const FORBIDDEN_TRIGGERS: ReadonlySet<string> = new Set(['pull_request_target', 'workflow_run']);
 /** A job on a shared persistent host may run for an hour at most; the runner's own limit is days. */
 const MAX_TIMEOUT_MINUTES = 60;

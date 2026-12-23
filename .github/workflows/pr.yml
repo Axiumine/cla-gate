@@ -7,7 +7,7 @@
 # and adds the slow checks, for a release tag.
 #
 # Runners: a Dependabot pull request goes to the CI host outside the maintainer's LAN (label dependabot-ci), every other one
-# to a GitHub-hosted runner: no pull request starts a job on the shared cla-ci runner (docs/ci-runners.md).
+# to a GitHub-hosted runner: no pull request starts a job on the shared self-hosted runners (docs/ci-runners.md).
 # No secrets, no pull_request_target, and no untrusted input is interpolated into a `run:` block.
 name: PR
 

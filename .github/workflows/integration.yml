@@ -7,7 +7,7 @@
 # A run by hand is possible on any branch; the jobs that need the CI database run only where the environment ci-postgres
 # allows (main and the tags v*).
 #
-# Runners: every job runs on the shared self-hosted runner, the literal list [self-hosted, Linux, X64, cla-ci].
+# Runners: every job runs on the shared self-hosted runner, the literal list [self-hosted, Linux, X64].
 # docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
 #
 # Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets but the CI database URL of the job
@@ -62,7 +62,7 @@ jobs:
   # without a server. Coverage is measured by the `coverage` job, not here.
   postgres:
     name: postgres
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     # Meant to take about 5 minutes; the first runs are unmeasured. Less than the age at which the sweep drops a database.
     timeout-minutes: 30
     environment: ci-postgres
@@ -184,7 +184,7 @@ jobs:
   # is the proof that the files are the committed ones, written by this image (nothing is committed from the job).
   e2e:
     name: e2e
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
     env:
       E2E_IMAGE: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
@@ -315,7 +315,7 @@ jobs:
   # it when the job is cancelled in between. The image is pulled from Docker Hub by the first run; nothing is pushed.
   caddy:
     name: caddy
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 10
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs. The container needs a Docker
@@ -405,7 +405,7 @@ jobs:
   # stacks are written to reports/smoke by the test and uploaded when a step fails.
   container:
     name: container
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 15
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs: a Docker daemon the runner user

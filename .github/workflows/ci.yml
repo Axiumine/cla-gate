@@ -8,10 +8,9 @@
 # `trivy`, `qodana`, `leaks`, `postgres-parity`, `server-soak`) and mutation.yml (`mutation`). No pull request and no push to a
 # branch runs any of them; codeql.yml and scorecard.yml are the only workflows that do.
 #
-# Runners: every job here runs on one of the maintainer's persistent, shared, self-hosted runners, the one that carries
-# the custom label cla-ci (pcgio-org-ci since 2026-12-15, proxmox1-gio-home-github-ci before), spelled as the literal list
-# [self-hosted, Linux, X64, cla-ci] and never as an expression. No pull request starts a job on that shared host: only a
-# pushed release tag (maintainers only) and a run by hand do.
+# Runners: every job here runs on one of the maintainer's persistent, shared, self-hosted Linux runners, spelled as the
+# literal list [self-hosted, Linux, X64] and never as an expression. No pull request starts a job on those shared hosts:
+# only a pushed release tag (maintainers only) and a run by hand do.
 # docs/ci-runners.md is the policy, and `yarn ci:runners` (the static job runs it) enforces it on this directory.
 #
 # Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
@@ -44,7 +43,7 @@ env:
 jobs:
   static:
     name: static
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 15
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs. Also the first look at a
@@ -145,7 +144,7 @@ jobs:
   # A matrix job reports one check per leg (`coverage shard (1/4)` and so on) and none of them is the closing `coverage` check.
   coverage-shard:
     name: coverage shard (${{ matrix.index }}/4)
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     # Meant to take 15 to 20 minutes on `app1-gio-home-github-ci`: a quarter of the whole suite, which needed more than the 45
     # minutes of the old job there (28 to 31 for 17 000 tests on 2026-11-04), plus the checkout and the install. 40 leaves
     # room for a loaded runner and stays under the 45 that the one job lost.
@@ -263,7 +262,7 @@ jobs:
     name: coverage
     needs: coverage-shard
     if: ${{ always() }}
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     # Checkout and install, then a merge of four reports that takes about a minute.
     timeout-minutes: 15
     steps:

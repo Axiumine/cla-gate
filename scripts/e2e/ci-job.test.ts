@@ -36,7 +36,7 @@ test('the job is named e2e, waits for no job, runs on the shared self-hosted run
   expect(job.name).toBe('e2e');
   // `static` ran on the pull request: this stage repeats nothing of it.
   expect(job.needs).toBeUndefined();
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'cla-ci']);
+  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
   expect(job['timeout-minutes']).toBe(20);
 });
 
