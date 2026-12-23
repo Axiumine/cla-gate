@@ -11,8 +11,7 @@ import { exists, readText, symlink, writeExecutable } from '../ci/lib/test-suppo
 import { git, makeRepo, tempDir } from '../code-caps/test-support.ts';
 
 // The pre-push hook for real: `git push` to a bare repository, the hook that `lefthook install` writes, the real
-// lefthook.yml. Only `yarn` is a stub: `yarn gate` runs the real `gate` hook as the package
-// script does, and every command of that hook is only recorded.
+// lefthook.yml. Only `yarn` is a stub, which records its calls.
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const LEFTHOOK = path.join(ROOT, 'node_modules/lefthook/bin/index.js');
@@ -27,14 +26,7 @@ function runGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = p
 function stubbedTools(failing: string, home: string) {
   const bin = tempDir();
   const calls = path.join(bin, 'yarn-calls');
-  const yarn = [
-    '#!/bin/sh',
-    `echo "$@" >> '${calls}'`,
-    `[ "$1" = gate ] && exec '${LEFTHOOK}' run gate --all-files`,
-    `[ "$1" = '${failing}' ] && exit 1`,
-    'exit 0',
-    '',
-  ];
+  const yarn = ['#!/bin/sh', `echo "$@" >> '${calls}'`, `[ "$1" = '${failing}' ] && exit 1`, 'exit 0', ''];
   writeExecutable(path.join(bin, 'yarn'), yarn.join('\n'));
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -43,7 +35,6 @@ function stubbedTools(failing: string, home: string) {
     GIT_CONFIG_GLOBAL: os.devNull,
     GIT_CONFIG_NOSYSTEM: '1',
     LEFTHOOK_BIN: LEFTHOOK,
-    LEFTHOOK_EXCLUDE: '',
   };
   const ran = () => (exists(calls) ? readText(calls).trim().split('\n') : []);
   return { env, ran };
@@ -79,13 +70,12 @@ function setup(failing = 'nothing') {
   return { merged, commit, push, ran, onRemote };
 }
 
-test('git runs the hook: a push of new work to main, the only branch, runs the whole gate, through yarn gate', () => {
+test('git runs the hook: a push of new work to main type checks and runs nothing else', () => {
   const { commit, push, ran, onRemote } = setup();
   const work = commit('second');
   const result = push([`${work}:refs/heads/main`]);
   expect(result.status, result.output).toBe(0);
-  expect(ran()[0]).toBe('gate');
-  expect(ran()).toEqual(expect.arrayContaining(['lint:biome', 'typecheck', 'lint:eslint', 'trivy', 'coverage']));
+  expect(ran()).toEqual(['typecheck']);
   expect(onRemote('refs/heads/main')).toBe(work);
 });
 
@@ -93,39 +83,21 @@ test.each([
   ['a commit that origin/main already has, pushed to a branch', 'refs/heads/feature'],
   ['a commit that origin/main already has, pushed to main again', 'refs/heads/main'],
   ['a commit that origin/main already has, pushed to a release tag', 'refs/tags/v1.0.0'],
-])('%s runs the gate: no push skips it', (_what, target) => {
+])('%s is type checked: no push skips the hook', (_what, target) => {
   const { merged, push, ran } = setup();
   const result = push([`${merged}:${target}`]);
   expect(result.status, result.output).toBe(0);
-  expect(ran()[0]).toBe('gate');
-  expect(ran()).toContain('coverage');
+  expect(ran()).toEqual(['typecheck']);
 });
 
-test('deleting a branch runs the gate', () => {
-  const { merged, push, ran } = setup();
-  expect(push([`${merged}:refs/heads/feature`]).status).toBe(0);
-  const result = push([':refs/heads/feature']);
-  expect(result.status, result.output).toBe(0);
-  expect(ran()).toContain('coverage');
-});
-
-test('a failing gate rejects the push: nothing reaches the remote', () => {
-  const { commit, push, onRemote } = setup('coverage');
+test('a failing type check rejects the push: nothing reaches the remote', () => {
+  const { commit, push, onRemote } = setup('typecheck');
   const result = push([`${commit('second')}:refs/heads/feature`]);
   expect(result.status).not.toBe(0);
   expect(onRemote('refs/heads/feature')).toBe('');
 });
 
-test('LEFTHOOK_EXCLUDE=trivy,semgrep, the sanctioned offline exception, reaches the jobs of the gate', () => {
-  const { commit, push, ran } = setup();
-  const result = push([`${commit('second')}:refs/heads/feature`], { LEFTHOOK_EXCLUDE: 'trivy,semgrep' });
-  expect(result.status, result.output).toBe(0);
-  expect(ran()).toContain('coverage');
-  expect(ran()).not.toContain('trivy');
-  expect(ran()).not.toContain('semgrep');
-});
-
-test('yarn gate runs the gate hook, and pre-push has the one job that runs yarn gate', () => {
+test('yarn gate runs the gate hook, pre-push has the one job that type checks, and pull requests run yarn gate', () => {
   const manifest = z
     .object({ scripts: z.record(z.string(), z.string()) })
     .parse(parse(readText(path.join(ROOT, 'package.json'))));
@@ -137,6 +109,7 @@ test('yarn gate runs the gate hook, and pre-push has the one job that runs yarn 
       gate: z.object({ piped: z.literal(true), jobs: z.array(job) }),
     })
     .parse(parse(readText(path.join(ROOT, 'lefthook.yml'))));
-  expect(hooks['pre-push'].jobs).toEqual([{ name: 'gate', run: 'yarn gate' }]);
+  expect(hooks['pre-push'].jobs).toEqual([{ name: 'typecheck', run: 'yarn typecheck' }]);
   expect(hooks.gate.jobs.map((each) => each.name)).toEqual(['biome', 'typecheck', 'static-analysis', 'coverage']);
+  expect(readText(path.join(ROOT, '.github/workflows/pr.yml'))).toContain('          yarn gate\n');
 });

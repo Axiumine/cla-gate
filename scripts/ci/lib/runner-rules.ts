@@ -7,6 +7,13 @@ const HOSTED_RUNNER = 'ubuntu-24.04';
 /** `cla-ci` is the custom label of the one organisation runner this repository's jobs run on (docs/ci-runners.md). */
 const SELF_HOSTED_RUNNER: readonly string[] = ['self-hosted', 'Linux', 'X64', 'cla-ci'];
 const SELF_HOSTED_JSON = JSON.stringify(SELF_HOSTED_RUNNER);
+/**
+ * The one `runs-on` expression allowed, character for character: a Dependabot pull request goes to the CI host outside the LAN
+ * (label `dependabot-ci`), everything else to a GitHub-hosted runner. Only in the files of ROUTED_FILES, the two that run on a
+ * pull request (docs/ci-runners.md, Dependabot pull requests).
+ */
+const DEPENDABOT_ROUTING = `\${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}`;
+const ROUTED_FILES: ReadonlySet<string> = new Set(['.github/workflows/codeql.yml', '.github/workflows/pr.yml']);
 const FORBIDDEN_TRIGGERS: ReadonlySet<string> = new Set(['pull_request_target', 'workflow_run']);
 /** A job on a shared persistent host may run for an hour at most; the runner's own limit is days. */
 const MAX_TIMEOUT_MINUTES = 60;
@@ -37,6 +44,10 @@ function exactRunner(value: unknown): boolean {
   return value === HOSTED_RUNNER || (isList(value) && JSON.stringify(value) === SELF_HOSTED_JSON);
 }
 
+function routed(file: string, value: unknown): boolean {
+  return value === DEPENDABOT_ROUTING && ROUTED_FILES.has(file);
+}
+
 function triggerNames(on: unknown): string[] {
   if (typeof on === 'string') {
     return [on];
@@ -56,10 +67,10 @@ export function checkTriggers(file: string, on: unknown): Violation[] {
 export function checkRunsOn(file: string, job: string, runsOn: unknown, hostedOnly: boolean): Violation[] {
   if (hostedOnly) {
     const message = `runs-on must be the literal ${HOSTED_RUNNER} in this file, found ${describe(runsOn)}`;
-    return runsOn === HOSTED_RUNNER ? [] : [{ file, job, rule: 'R2', message }];
+    return runsOn === HOSTED_RUNNER || routed(file, runsOn) ? [] : [{ file, job, rule: 'R2', message }];
   }
   const message = `runs-on must be the literal ${HOSTED_RUNNER} or the literal list [${SELF_HOSTED_RUNNER.join(', ')}], found ${describe(runsOn)}`;
-  return exactRunner(runsOn) ? [] : [{ file, job, rule: 'R1', message }];
+  return exactRunner(runsOn) || routed(file, runsOn) ? [] : [{ file, job, rule: 'R1', message }];
 }
 
 export function checkTimeout(file: string, job: string, minutes: unknown): Violation[] {
