@@ -2,10 +2,9 @@
 # Copyright (C) 2026 Giovanni Manzoni
 #
 # Git hooks (Lefthook v2). Installed by the root `postinstall` script (Yarn Berry never runs `prepare`).
-# docs/toolchain.md (Hook pipeline) has the hook pipeline table. main is the only branch and these hooks are the gate of every
-# commit and every push; no pull request or branch push runs CI. Hooks are bypassable, so release.yml repeats every check
-# (and the slow ones the hooks do not run) for a pushed tag vX.Y.Z and publishes only when all are green.
-# `yarn gate` runs the `gate` hook below over the whole repo.
+# docs/toolchain.md (Hook pipeline) has the hook pipeline table. main is the only branch. The hooks run only the fast checks
+# of a commit and a push; the whole gate is the `gate` hook below (`yarn gate`), which .github/workflows/pr.yml runs for every
+# pull request, and release.yml repeats every check (and adds the slow ones) for a pushed tag vX.Y.Z.
 #
 # Order is cheap and deterministic first, expensive last; `piped: true` stops at the first failing step.
 # `parallel` and `piped` cannot be combined on one level, hence the nested `group` for the independent checks.
@@ -29,11 +28,6 @@ pre-commit:
             glob: "**/*.{ts,mjs}"
             run: yarn eslint --max-warnings 0 --no-warn-ignored {staged_files}
             skip: [merge, rebase]
-          # Never add --coverage here: the 100% thresholds fail on a partial run.
-          - name: vitest-related
-            glob: "**/*.ts"
-            run: yarn vitest related --run --passWithNoTests {staged_files}
-            skip: [merge, rebase]
           - name: caps
             run: yarn caps
           # Secret scan of the whole tree (E20-S02); the CI trivy job repeats it inside `yarn trivy`. It needs no vulnerability
@@ -42,16 +36,15 @@ pre-commit:
           - name: trivy
             run: yarn trivy:secrets
 
-# The push gate runs on every push, to main and of a release tag alike. The job calls `yarn gate`, which is the same gate by
-# hand.
+# A push gets the type check only: the whole gate below runs in CI, on every pull request (.github/workflows/pr.yml).
 pre-push:
   follow: true
   jobs:
-    - name: gate
-      run: yarn gate
+    - name: typecheck
+      run: yarn typecheck
 
-# The push gate, a hook of its own so that `yarn gate` runs it by hand and the pre-push job above runs it too. Git knows no hook
-# of this name, so `lefthook install` writes no file for it.
+# The whole-repository gate, a hook of its own so that `yarn gate` runs it: pr.yml does, for every pull request, and so can
+# you by hand. Git knows no hook of this name, so `lefthook install` writes no file for it.
 gate:
   piped: true
   jobs:

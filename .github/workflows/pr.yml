@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Giovanni Manzoni
+#
+# The whole-repository gate of a pull request: `yarn gate` (the `gate` hook of lefthook.yml), which is Biome, tsc, ESLint,
+# the escape-hatch gate, type coverage, Knip, FTA, the code caps, the runner guard, Semgrep, Trivy and the test suite at 100%
+# coverage. The git hooks run only the fast checks, so this is where the rest runs before a merge. release.yml repeats it,
+# and adds the slow checks, for a release tag.
+#
+# Runners: a Dependabot pull request goes to the CI host outside the maintainer's LAN (label dependabot-ci), every other one
+# to a GitHub-hosted runner: no pull request starts a job on the shared cla-ci runner (docs/ci-runners.md).
+# No secrets, no pull_request_target, and no untrusted input is interpolated into a `run:` block.
+name: PR
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+  YARN_ENABLE_TELEMETRY: "0"
+
+jobs:
+  gate:
+    name: gate
+    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    steps:
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar python3 pipx; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Set up Node.js (version from .nvmrc)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Enable Corepack
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" corepack@0.36.0
+          "$prefix/bin/corepack" enable --install-directory "$prefix/bin"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Install Semgrep (pinned, in the runner temp directory)
+        run: |
+          set -eu
+          base="$(mktemp -d "$RUNNER_TEMP/semgrep.XXXXXX")"
+          export PIPX_HOME="$base/pipx" PIPX_BIN_DIR="$base/bin" PIPX_MAN_DIR="$base/man"
+          export SEMGREP_SETTINGS_FILE="$base/settings.yml" SEMGREP_LOG_FILE="$base/semgrep.log"
+          pipx install semgrep==1.190.0
+          {
+            echo "SEMGREP_SETTINGS_FILE=$SEMGREP_SETTINGS_FILE"
+            echo "SEMGREP_LOG_FILE=$SEMGREP_LOG_FILE"
+          } >> "$GITHUB_ENV"
+          echo "$PIPX_BIN_DIR" >> "$GITHUB_PATH"
+          "$PIPX_BIN_DIR/semgrep" --version
+      - name: Install Trivy (pinned, in the runner temp directory)
+        env:
+          INSTALL_TRIVY_VERSION: "0.76.1"
+          INSTALL_TRIVY_SHA256: "c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0"
+        run: node scripts/ci/install-trivy.ts
+      - name: Keep Trivy's cache in the runner temp directory
+        run: echo "TRIVY_CACHE_DIR=$RUNNER_TEMP/trivy-cache" >> "$GITHUB_ENV"
+      # The gate hook skips Semgrep when the binary is absent: prove it is there, so that the scan cannot vanish.
+      - name: The gate (yarn gate)
+        run: |
+          command -v semgrep
+          command -v trivy
+          yarn gate

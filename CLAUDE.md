@@ -57,7 +57,7 @@ Database: PostgreSQL on **`postgres.gio.lan`**. Never run Docker, directly or by
 
 ## Branches and releases
 
-- `main` is the only branch; push to it directly (maintainer, 2026-12-14). The hooks gate every commit and push (`pre-push` runs `yarn gate`); no check or pull request is required.
+- `main` is the only branch; push to it directly (maintainer, 2026-12-14). Hooks are fast checks only; `yarn gate` (also `pr.yml`) is the whole gate. No check or PR is required.
 - A release is a tag `vX.Y.Z` on `main`: `release.yml` runs every check, then publishes the image and GitHub Release. Any red job stops it.
 - Flow, releases: [`CONTRIBUTING.md`](CONTRIBUTING.md); runners: [`docs/ci-runners.md`](docs/ci-runners.md).
 

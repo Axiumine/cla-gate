@@ -99,9 +99,13 @@ test('the workflow asks for contents: read, only the analyze job adds security-e
   expect(active).not.toContain('GITHUB_TOKEN');
 });
 
-test('both jobs run on the literal ubuntu-24.04 with a timeout, so the runner guard accepts the file (R1 to R7)', () => {
-  expect(analyze['runs-on']).toBe('ubuntu-24.04');
-  expect(codeql['runs-on']).toBe('ubuntu-24.04');
+const ROUTING = expression(
+  "github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04'",
+);
+
+test('both jobs run on ubuntu-24.04, or dependabot-ci for Dependabot, with a timeout, so the runner guard accepts the file (R1 to R7)', () => {
+  expect(analyze['runs-on']).toBe(ROUTING);
+  expect(codeql['runs-on']).toBe(ROUTING);
   expect(analyze['timeout-minutes']).toBe(30);
   expect(codeql['timeout-minutes']).toBe(5);
   expect(checkWorkflow(CODEQL_FILE, yamlOf(CODEQL_FILE))).toEqual([]);
@@ -109,14 +113,14 @@ test('both jobs run on the literal ubuntu-24.04 with a timeout, so the runner gu
 
 test('the permission is allowed by the file name alone: the same text as ci.yml is refused for the job that uploads', () => {
   const asCi = checkWorkflow(CI_FILE, yamlOf(CODEQL_FILE));
-  expect(asCi).toEqual([
-    {
-      file: CI_FILE,
-      job: 'analyze',
-      rule: 'R5',
-      message: 'permission security-events: "write" is not allowed',
-    },
-  ]);
+  // The routing expression is bound to the file name too (R1).
+  expect(asCi.map(({ job, rule }) => `${job} ${rule}`)).toEqual(['analyze R1', 'analyze R5', 'codeql R1']);
+  expect(asCi).toContainEqual({
+    file: CI_FILE,
+    job: 'analyze',
+    rule: 'R5',
+    message: 'permission security-events: "write" is not allowed',
+  });
 });
 
 test('the jobs are analyze (one per language) and codeql, and no name is a job name of a stage workflow', () => {
@@ -251,7 +255,7 @@ test('a missing result is an error of the script itself, not a pass', () => {
 test('the semgrep helper reads the file too: every job has a name, a timeout and a runner, every step a name', () => {
   const found = workflows().find((flow) => flow.name === 'codeql.yml');
   expect(Object.keys(found?.jobs ?? {})).toEqual(['analyze', 'codeql']);
-  expect(Object.values(found?.jobs ?? {}).map((job) => job['runs-on'])).toEqual(['ubuntu-24.04', 'ubuntu-24.04']);
+  expect(Object.values(found?.jobs ?? {}).map((job) => job['runs-on'])).toEqual([ROUTING, ROUTING]);
 });
 
 test('the file header records why it is a file of its own, which events it uses and why the default setup stays off', () => {

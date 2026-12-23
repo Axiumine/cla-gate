@@ -374,3 +374,30 @@ test('R7 does not look at steps', () => {
   const steps = '    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: echo container services';
   expect(lines(CI, workflow({ job: steps }))).toEqual([]);
 });
+
+const ROUTING = expression(
+  "github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04'",
+);
+const routedJob = (runsOn: string) => workflow({ job: `    runs-on: "${runsOn}"\n    timeout-minutes: 5` });
+
+test.each(['.github/workflows/pr.yml', CODEQL])('the Dependabot routing expression is accepted in %s', (file) => {
+  expect(lines(file, routedJob(ROUTING))).toEqual([]);
+});
+
+test.each([
+  [CI, 'R1'],
+  [RELEASE, 'R2'],
+  ['.github/workflows/scorecard.yml', 'R2'],
+  ['.github/workflows/codeql-analysis.yml', 'R2'],
+  ['.github/workflows/other.yml', 'R1'],
+])('the Dependabot routing expression is refused in %s', (file, rule) => {
+  expect(lines(file, routedJob(ROUTING))).toEqual([expect.stringContaining(`${rule} runs-on must be`)]);
+});
+
+test.each([
+  ['another label', ROUTING.replace('dependabot-ci', 'cla-ci')],
+  ['another test', ROUTING.replace("== 'dependabot[bot]'", "!= 'dependabot[bot]'")],
+  ['another fallback', ROUTING.replace('ubuntu-24.04', 'ubuntu-latest')],
+])('a routing expression with %s is refused', (_what, runsOn) => {
+  expect(lines('.github/workflows/pr.yml', routedJob(runsOn))).toEqual([expect.stringContaining('R1 runs-on must be')]);
+});
