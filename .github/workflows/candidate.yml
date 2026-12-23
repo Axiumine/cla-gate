@@ -8,7 +8,7 @@
 # A run by hand is possible on any branch; the jobs that need the CI database run only where the environment ci-postgres
 # allows (main and the tags v*).
 #
-# Runners: the jobs that run on the shared self-hosted runner spell it as the literal list [self-hosted, Linux, X64, cla-ci].
+# Runners: the jobs that run on the shared self-hosted runner spell it as the literal list [self-hosted, Linux, X64].
 # `qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN), which the runner policy keeps off the shared runners,
 # so it runs on the literal ubuntu-24.04 (GitHub-hosted, a fresh virtual machine per run). docs/ci-runners.md is the policy,
 # and `yarn ci:runners` enforces it on this directory.
@@ -60,7 +60,7 @@ jobs:
   # No SARIF upload, no artifact and no cache of rules/: the Semgrep Rules License v1.0 restricts redistribution.
   semgrep:
     name: semgrep
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs. python3 and pipx are needed
@@ -153,7 +153,7 @@ jobs:
   # No image is built or scanned: Trivy only reads files.
   trivy:
     name: trivy
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 20
     env:
       TRIVY_NO_PROGRESS: "true"
@@ -251,7 +251,7 @@ jobs:
   # `node --heap-prof --heap-prof-dir=reports/leaks`) are uploaded when a step fails.
   leaks:
     name: leaks
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 60
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs.
@@ -356,7 +356,7 @@ jobs:
   # env of two steps only. `yarn ci:postgres lan` masks the password, checks the server and drops CI's leftovers.
   postgres-parity:
     name: postgres-parity
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     # 11 min 23 s in its one green run so far (47944744399, 2026-12-08). 60 is the most rule R4 allows.
     timeout-minutes: 60
     environment: ci-postgres
@@ -440,7 +440,7 @@ jobs:
   # a timeout signals only the first process of a step, and the soak drops its database when the signal reaches it.
   server-soak:
     name: server-soak
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     # 3 min 46 s in its one run so far (47944744399, 2026-12-08).
     timeout-minutes: 20
     environment: ci-postgres

@@ -7,7 +7,7 @@ import { isMapping } from './guard-types.ts';
 import { expression } from './test-support.ts';
 import { checkWorkflow, formatViolation } from './workflow-guard.ts';
 
-const SELF = '[self-hosted, Linux, X64, cla-ci]';
+const SELF = '[self-hosted, Linux, X64]';
 const CI = '.github/workflows/ci.yml';
 const RELEASE = '.github/workflows/release.yml';
 const CODEQL = '.github/workflows/codeql.yml';
@@ -26,15 +26,15 @@ function lines(file: string, text: string): string[] {
   return checkWorkflow(file, parsed).map(formatViolation);
 }
 
-const R1_MESSAGE = 'runs-on must be the literal ubuntu-24.04 or the literal list [self-hosted, Linux, X64, cla-ci]';
+const R1_MESSAGE = 'runs-on must be the literal ubuntu-24.04 or the literal list [self-hosted, Linux, X64]';
 
 test.each([
   ['ubuntu-24.04', '    runs-on: ubuntu-24.04'],
   ['a double-quoted ubuntu-24.04', '    runs-on: "ubuntu-24.04"'],
   ['a single-quoted ubuntu-24.04', "    runs-on: 'ubuntu-24.04'"],
   ['the flow list', `    runs-on: ${SELF}`],
-  ['the block list', '    runs-on:\n      - self-hosted\n      - Linux\n      - X64\n      - cla-ci'],
-  ['the quoted flow list', '    runs-on: ["self-hosted", \'Linux\', "X64", "cla-ci"]'],
+  ['the block list', '    runs-on:\n      - self-hosted\n      - Linux\n      - X64'],
+  ['the quoted flow list', '    runs-on: ["self-hosted", \'Linux\', "X64"]'],
   ['an anchored list', `    runs-on: &runner ${SELF}`],
 ])('R1 accepts %s', (_what, runsOn) => {
   expect(lines(CI, workflow({ job: `${runsOn}\n    timeout-minutes: 5` }))).toEqual([]);
@@ -70,18 +70,14 @@ test.each([
   ['self-hosted alone', '    runs-on: self-hosted', '"self-hosted"'],
   ['lower-case labels', '    runs-on: [self-hosted, linux, x64]', '["self-hosted","linux","x64"]'],
   ['a shorter list', '    runs-on: [self-hosted, Linux]', '["self-hosted","Linux"]'],
-  ['the list without the cla-ci label', '    runs-on: [self-hosted, Linux, X64]', '["self-hosted","Linux","X64"]'],
+  ['a longer list', '    runs-on: [self-hosted, Linux, X64, gpu, big]', '["self-hosted","Linux","X64","gpu","big"]'],
   ['another custom label', '    runs-on: [self-hosted, Linux, X64, gpu]', '["self-hosted","Linux","X64","gpu"]'],
   [
-    'a longer list',
-    '    runs-on: [self-hosted, Linux, X64, cla-ci, gpu]',
-    '["self-hosted","Linux","X64","cla-ci","gpu"]',
+    'the retired cla-ci label',
+    '    runs-on: [self-hosted, Linux, X64, cla-ci]',
+    '["self-hosted","Linux","X64","cla-ci"]',
   ],
-  [
-    'the labels in another order',
-    '    runs-on: [Linux, self-hosted, X64, cla-ci]',
-    '["Linux","self-hosted","X64","cla-ci"]',
-  ],
+  ['the labels in another order', '    runs-on: [Linux, self-hosted, X64]', '["Linux","self-hosted","X64"]'],
   ['ubuntu-24.04 in a list', '    runs-on: [ubuntu-24.04]', '["ubuntu-24.04"]'],
   ['the group form', '    runs-on:\n      group: default', '{"group":"default"}'],
   ['the labels form', '    runs-on:\n      labels: [self-hosted]', '{"labels":["self-hosted"]}'],
@@ -380,9 +376,12 @@ const ROUTING = expression(
 );
 const routedJob = (runsOn: string) => workflow({ job: `    runs-on: "${runsOn}"\n    timeout-minutes: 5` });
 
-test.each(['.github/workflows/pr.yml', CODEQL])('the Dependabot routing expression is accepted in %s', (file) => {
-  expect(lines(file, routedJob(ROUTING))).toEqual([]);
-});
+test.each(['.github/workflows/pr.yml', '.github/workflows/pr-agent.yml', CODEQL])(
+  'the Dependabot routing expression is accepted in %s',
+  (file) => {
+    expect(lines(file, routedJob(ROUTING))).toEqual([]);
+  },
+);
 
 test.each([
   [CI, 'R1'],

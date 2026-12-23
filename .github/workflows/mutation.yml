@@ -6,7 +6,7 @@
 # (CONTRIBUTING.md, "Releases"). A call from release.yml runs every shard and reuses the incremental cache; the inputs below
 # are for a run by hand only. GitHub offers a manual run only for a workflow that the default branch has.
 #
-# Runners: the job runs on the shared self-hosted runner, spelled as the literal list [self-hosted, Linux, X64, cla-ci].
+# Runners: the job runs on the shared self-hosted runner, spelled as the literal list [self-hosted, Linux, X64].
 # docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
 #
 # Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
@@ -116,7 +116,7 @@ jobs:
   #
   # What `max-parallel` does not do, accepted on 2026-11-02: it limits one workflow run, not the repository. The concurrency
   # group of the workflow is `mutation-<event>-<ref>`, so manual runs on two branches are different groups and can overlap,
-  # each with its own shard, and so can a tag and a manual run; this repository's jobs share one runner (the cla-ci label), so each of them waits for it, and the
+  # each with its own shard, and so can a tag and a manual run; this repository's jobs share the self-hosted runners, so a job can wait for a free one, and the
   # `static` and `coverage` of a pull request wait behind the shards. Stopping the older run would throw away hours of work,
   # so the overlap is accepted and not prevented. It is listed in docs/ci-runners.md (Known unknowns and risks) and in the
   # Open line of E20-S04.
@@ -141,7 +141,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    runs-on: [self-hosted, Linux, X64, cla-ci]
+    runs-on: [self-hosted, Linux, X64]
     # 300 minutes, the one job that the runner guard lets run longer than the 60 minutes of every other (R4, docs/ci-runners.md).
     # Every shard repeats Stryker's initial test run of the whole server suite, serially in one process
     # (dryRunTimeoutMinutes of stryker.config.mjs: 240 minutes, the 15 338 tests of the biggest shard at the 930 ms per test
