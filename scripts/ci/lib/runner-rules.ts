@@ -2,11 +2,19 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { printable } from '../../code-caps/types.ts';
 import { describe, isList, isMapping, type Mapping, type Violation } from './guard-types.ts';
+import { isPrAgentCall } from './pr-agent.ts';
 
 const HOSTED_RUNNER = 'ubuntu-24.04';
 /** The default labels of the maintainer's Linux runners: any of them takes a job (docs/ci-runners.md). */
 const SELF_HOSTED_RUNNER: readonly string[] = ['self-hosted', 'Linux', 'X64'];
-const SELF_HOSTED_JSON = JSON.stringify(SELF_HOSTED_RUNNER);
+/** The same with `lan`, the label of the runners that reach the LAN PostgreSQL server: the jobs of LAN_JOBS and no other. */
+const LAN_RUNNER: readonly string[] = [...SELF_HOSTED_RUNNER, 'lan'];
+/** `file#job` of the self-hosted jobs that need the LAN PostgreSQL server. */
+const LAN_JOBS: ReadonlySet<string> = new Set([
+  '.github/workflows/integration.yml#postgres',
+  '.github/workflows/candidate.yml#postgres-parity',
+  '.github/workflows/candidate.yml#server-soak',
+]);
 /**
  * The one `runs-on` expression allowed, character for character: a Dependabot pull request goes to the CI host outside the LAN
  * (label `dependabot-ci`), everything else to a GitHub-hosted runner. Only in the files of ROUTED_FILES, the ones with a job
@@ -42,8 +50,13 @@ function timeoutCap(file: string, job: string): number {
   return file === LONG_JOB.file && job === LONG_JOB.job ? LONG_JOB.maxMinutes : MAX_TIMEOUT_MINUTES;
 }
 
-function exactRunner(value: unknown): boolean {
-  return value === HOSTED_RUNNER || (isList(value) && JSON.stringify(value) === SELF_HOSTED_JSON);
+/** The self-hosted list of a job: a job that needs the LAN may not be picked up by a runner that cannot reach it. */
+function selfHostedList(file: string, job: string): readonly string[] {
+  return LAN_JOBS.has(`${file}#${job}`) ? LAN_RUNNER : SELF_HOSTED_RUNNER;
+}
+
+function exactRunner(value: unknown, list: readonly string[]): boolean {
+  return value === HOSTED_RUNNER || (isList(value) && JSON.stringify(value) === JSON.stringify(list));
 }
 
 function routed(file: string, value: unknown): boolean {
@@ -71,8 +84,9 @@ export function checkRunsOn(file: string, job: string, runsOn: unknown, hostedOn
     const message = `runs-on must be the literal ${HOSTED_RUNNER} in this file, found ${describe(runsOn)}`;
     return runsOn === HOSTED_RUNNER || routed(file, runsOn) ? [] : [{ file, job, rule: 'R2', message }];
   }
-  const message = `runs-on must be the literal ${HOSTED_RUNNER} or the literal list [${SELF_HOSTED_RUNNER.join(', ')}], found ${describe(runsOn)}`;
-  return exactRunner(runsOn) || routed(file, runsOn) ? [] : [{ file, job, rule: 'R1', message }];
+  const list = selfHostedList(file, job);
+  const message = `runs-on must be the literal ${HOSTED_RUNNER} or the literal list [${list.join(', ')}], found ${describe(runsOn)}`;
+  return exactRunner(runsOn, list) || routed(file, runsOn) ? [] : [{ file, job, rule: 'R1', message }];
 }
 
 export function checkTimeout(file: string, job: string, minutes: unknown): Violation[] {
@@ -86,11 +100,13 @@ export function checkTimeout(file: string, job: string, minutes: unknown): Viola
  * R6: a job-level `uses` (a call of a reusable workflow) is allowed only when it names a workflow file of this directory. The
  * called file's own jobs are judged in their own file, and a calling job has no `runs-on`, no `timeout-minutes` and no
  * `container`, so R1, R2, R4 and R7 do not apply to it; only its permissions (R5) are checked, by the caller of this function.
+ * The one call of another repository that passes is PR_AGENT's.
  */
 export function checkCalledWorkflow(file: string, job: string, uses: unknown): Violation[] {
   const local = typeof uses === 'string' && LOCAL_WORKFLOW.test(uses) && !uses.includes('..');
+  const allowed = local || isPrAgentCall(file, job, uses);
   const message = `job-level uses must name a workflow file of this directory (./.github/workflows/<name>.yml or .yaml, no @ref, no ..), found ${describe(uses)}`;
-  return local ? [] : [{ file, job, rule: 'R6', message }];
+  return allowed ? [] : [{ file, job, rule: 'R6', message }];
 }
 
 /**

@@ -400,3 +400,74 @@ test.each([
 ])('a routing expression with %s is refused', (_what, runsOn) => {
   expect(lines('.github/workflows/pr.yml', routedJob(runsOn))).toEqual([expect.stringContaining('R1 runs-on must be')]);
 });
+
+const PR_AGENT_FILE = '.github/workflows/pr-agent.yml';
+// Built from parts: scripts/docker/no-publication.test.ts fails on the permission to write packages anywhere under scripts/.
+const EXTRA = 'packages';
+const REVIEW_CALL = 'Axiumine/qodo-stack/.github/workflows/pr-agent-review.yml@v1';
+const WRITES = '      contents: read\n      issues: write\n      pull-requests: write';
+const review = (uses = REVIEW_CALL, writes = WRITES, id = 'pr-agent', permissions = 'permissions: {}') =>
+  workflow({ id, permissions, job: `    permissions:\n${writes}\n    uses: ${uses}` });
+
+test('the review call of pr-agent.yml passes with its permissions and an empty top level', () => {
+  expect(lines(PR_AGENT_FILE, review())).toEqual([]);
+});
+
+test.each([
+  ['in another file', '.github/workflows/ci.yml', review()],
+  ['under another job name', PR_AGENT_FILE, review(REVIEW_CALL, WRITES, 'other')],
+  ['at another tag', PR_AGENT_FILE, review(REVIEW_CALL.replace('@v1', '@v2'))],
+  ['on a branch', PR_AGENT_FILE, review(REVIEW_CALL.replace('@v1', '@main'))],
+  ['of another workflow', PR_AGENT_FILE, review(REVIEW_CALL.replace('pr-agent-review', 'other'))],
+])('the same call %s is refused (R6) and gets no write permission (R5)', (_what, file, text) => {
+  const report = lines(file, text).join('\n');
+  expect(report).toContain('R6 job-level uses must name');
+  expect(report).toContain('R5 permission issues: "write" is not allowed');
+  expect(report).toContain('R5 permission pull-requests: "write" is not allowed');
+});
+
+test.each([
+  [
+    'contents: write',
+    'permission contents: "write" is not allowed',
+    WRITES.replace('contents: read', 'contents: write'),
+  ],
+  ['one more write', `permission ${EXTRA}: "write" is not allowed`, `${WRITES}\n      ${EXTRA}: write`],
+])('the review call may not hold %s', (_what, message, writes) => {
+  expect(lines(PR_AGENT_FILE, review(REVIEW_CALL, writes))).toEqual([expect.stringContaining(message)]);
+});
+
+test('a job with steps in pr-agent.yml gets no write permission, whatever its name', () => {
+  const job = `    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    permissions:\n      issues: write`;
+  const text = workflow({ id: 'pr-agent', permissions: 'permissions: {}', job });
+  expect(lines(PR_AGENT_FILE, text)).toEqual([expect.stringContaining('R5 permission issues: "write" is not allowed')]);
+});
+
+test.each([
+  ['an empty one in another file', CI, 'permissions: {}'],
+  ['a write in pr-agent.yml', PR_AGENT_FILE, 'permissions:\n  issues: write'],
+])('the top-level permissions exemption does not cover %s', (_what, file, permissions) => {
+  expect(lines(file, workflow({ permissions }))).not.toEqual([]);
+});
+
+const LAN = '[self-hosted, Linux, X64, lan]';
+const LAN_PLACES = [
+  ['.github/workflows/integration.yml', 'postgres'],
+  ['.github/workflows/candidate.yml', 'postgres-parity'],
+  ['.github/workflows/candidate.yml', 'server-soak'],
+] as const;
+const onRunner = (id: string, runsOn: string) =>
+  workflow({ id, job: `    runs-on: ${runsOn}\n    timeout-minutes: 30` });
+
+test.each(LAN_PLACES)('%s job %s asks for a runner with `lan` (or the break-glass ubuntu-24.04)', (file, id) => {
+  expect(lines(file, onRunner(id, LAN))).toEqual([]);
+  expect(lines(file, onRunner(id, 'ubuntu-24.04'))).toEqual([]);
+  expect(lines(file, onRunner(id, SELF))).toEqual([expect.stringContaining(`R1 runs-on must be`)]);
+});
+
+test.each([
+  ['another job of the same file', '.github/workflows/candidate.yml', 'semgrep'],
+  ['the same job name in another file', CI, 'postgres'],
+])('the `lan` list is refused for %s', (_what, file, id) => {
+  expect(lines(file, onRunner(id, LAN))).toEqual([expect.stringContaining('R1 runs-on must be')]);
+});

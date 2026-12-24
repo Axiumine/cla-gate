@@ -23,10 +23,13 @@ const stepSchema = z.object({
 });
 // The two runners the guard allows (docs/ci-runners.md). The break-glass edit changes the first into the second.
 const HOSTED = 'ubuntu-24.04';
-const SELF_HOSTED_LINE = 'runs-on: [self-hosted, Linux, X64]';
+const SELF_HOSTED_LINES = /runs-on: \[self-hosted, Linux, X64(?:, lan)?\]/g;
+// The jobs that need the LAN PostgreSQL server: only the runners labelled `lan` reach it.
+const LAN_JOBS = ['postgres', 'postgres-parity', 'server-soak'];
 const runnerSchema = z.union([
   z.literal(HOSTED),
   z.tuple([z.literal('self-hosted'), z.literal('Linux'), z.literal('X64')]),
+  z.tuple([z.literal('self-hosted'), z.literal('Linux'), z.literal('X64'), z.literal('lan')]),
 ]);
 const jobSchema = z.object({
   name: z.string(),
@@ -106,9 +109,11 @@ test('the job ids are unique across the CI workflows, and every job has its exac
   ]);
 });
 
-test('every job but qodana runs on the shared self-hosted runners, qodana on ubuntu-24.04, and each has a timeout', () => {
-  const runners = new Set(sharedJobs().map(([, job]) => JSON.stringify(job['runs-on'])));
-  expect([...runners]).toEqual([JSON.stringify(['self-hosted', 'Linux', 'X64'])]);
+test('every job but qodana runs on the shared self-hosted runners, the LAN ones on `lan`, qodana on ubuntu-24.04, and each has a timeout', () => {
+  for (const [id, job] of sharedJobs()) {
+    const lan = LAN_JOBS.includes(id) ? ['lan'] : [];
+    expect(job['runs-on'], id).toEqual(['self-hosted', 'Linux', 'X64', ...lan]);
+  }
   expect(GITHUB_HOSTED_JOBS.map((id) => jobNamed(id)['runs-on'])).toEqual([HOSTED]);
   for (const [id, job] of [...jobs.entries()]) {
     expect(job['timeout-minutes']).toBeGreaterThan(0);
@@ -121,7 +126,7 @@ test('every job but qodana runs on the shared self-hosted runners, qodana on ubu
 test('the break-glass edit (every runs-on becomes ubuntu-24.04) still passes the pins and the runner guard', () => {
   // Idempotent on purpose: after the break-glass edit itself, the files already say ubuntu-24.04 and this test must still pass.
   for (const stage of stages) {
-    const hosted = stage.text.replaceAll(SELF_HOSTED_LINE, `runs-on: ${HOSTED}`);
+    const hosted = stage.text.replaceAll(SELF_HOSTED_LINES, `runs-on: ${HOSTED}`);
     const parsed: unknown = parse(hosted);
     const runners = Object.values(workflowSchema.parse(parsed).jobs).map((job) => job['runs-on']);
     expect(runners, stage.file).toEqual(Array.from({ length: stage.jobs.length }, () => HOSTED));

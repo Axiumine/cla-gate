@@ -191,3 +191,20 @@ test('the workflow files of a listing are the yml and yaml ones, in code point o
   const listing = ['scorecard.yml', 'README.md', 'ci.yaml', 'Release.yml', 'notes.yml.bak', 'ci.yml', 'yml', '.yml'];
   expect(workflowFileNames(listing)).toEqual(['.yml', 'Release.yml', 'ci.yaml', 'ci.yml', 'scorecard.yml']);
 });
+
+const REVIEW_CALL = 'Axiumine/qodo-stack/.github/workflows/pr-agent-review.yml@v1';
+const calling = (uses: string, id = 'pr-agent') => `on: pull_request\njobs:\n  ${id}:\n    uses: ${uses}\n`;
+
+test('the review call of pr-agent.yml is the one `uses` that may name a tag', () => {
+  expect(workflowProblems('.github/workflows/pr-agent.yml', calling(REVIEW_CALL))).toEqual([]);
+});
+
+test.each([
+  ['in another file', '.github/workflows/ci.yml', calling(REVIEW_CALL)],
+  ['under another job name', '.github/workflows/pr-agent.yml', calling(REVIEW_CALL, 'other')],
+  ['at another tag', '.github/workflows/pr-agent.yml', calling(REVIEW_CALL.replace('@v1', '@v2'))],
+])('that call %s must be pinned by SHA like any other', (_what, file, text) => {
+  expect(workflowProblems(file, text)).toEqual([
+    expect.stringContaining('is not owner/repo@<40 hex digit commit SHA>'),
+  ]);
+});

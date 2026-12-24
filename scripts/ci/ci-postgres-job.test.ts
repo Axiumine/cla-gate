@@ -120,7 +120,7 @@ test('the secret scan forgives those two lines in those jobs and nothing else', 
 test.each(LAN_JOBS)('%s runs on the shared self-hosted runner of the LAN and cannot be skipped', (id, file) => {
   const job = jobNamed(id);
   expect(job['name']).toBe(id);
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
+  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'lan']);
   expect(job['needs']).toBeUndefined();
   expect(job['if']).toBeUndefined();
   expect(job['strategy']).toBeUndefined();
