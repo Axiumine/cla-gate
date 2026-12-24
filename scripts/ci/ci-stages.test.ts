@@ -34,13 +34,14 @@ const PACKAGES = 'packages';
 /** The four workflows that release.yml calls, in the order it runs them: the three checks side by side, then the mutation gate. */
 const CALLED = ['ci.yml', 'integration.yml', 'candidate.yml', 'mutation.yml'];
 
-test('the workflows are the release, the four it calls, the pull request gate, CodeQL and Scorecard', () => {
+test('the workflows are the release, the four it calls, the pull request gate, CodeQL, PR-Agent and Scorecard', () => {
   expect(FILES).toEqual([
     'candidate.yml',
     'ci.yml',
     'codeql.yml',
     'integration.yml',
     'mutation.yml',
+    'pr-agent.yml',
     'pr.yml',
     'release.yml',
     'scorecard.yml',
@@ -95,9 +96,9 @@ test('no workflow runs on a schedule: a check runs because a person pushed a com
   }
 });
 
-test('only release.yml starts on a tag, and only codeql.yml and pr.yml on a pull request', () => {
+test('only release.yml starts on a tag, and only codeql.yml, pr-agent.yml and pr.yml on a pull request', () => {
   expect(FILES.filter((name) => /^ *tags:/m.test(repoText(file(name))))).toEqual(['release.yml']);
-  expect(FILES.filter((name) => 'pull_request' in workflow(name).on)).toEqual(['codeql.yml', 'pr.yml']);
+  expect(FILES.filter((name) => 'pull_request' in workflow(name).on)).toEqual(['codeql.yml', 'pr-agent.yml', 'pr.yml']);
 });
 
 test('of the workflows only CodeQL and Scorecard run on a push to a branch, and only to main: the hooks gate everything else', () => {

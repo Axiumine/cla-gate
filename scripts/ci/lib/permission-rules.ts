@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Giovanni Manzoni
 import { printable } from '../../code-caps/types.ts';
 import { describe, isMapping, type Mapping, type Violation } from './guard-types.ts';
+import { isPrAgentCall, PR_AGENT } from './pr-agent.ts';
 
 /** What the hosted-only workflows (release, scorecard and CodeQL files) may hold on top of `contents: read`. */
 const EXTRA_PERMISSIONS: ReadonlyMap<string, string> = new Map([
@@ -29,14 +30,19 @@ interface Scope {
   readonly topLevel: boolean;
   /** The job is the `publish` job of release.yml. */
   readonly publisher: boolean;
+  /** The job is the exempted review call of pr-agent.yml. */
+  readonly reviewer: boolean;
 }
 
 /**
  * Whether a permission is allowed: `contents: read` everywhere, `actions: read` in a job only, the extras in hosted-only files,
- * the write permissions of PUBLISH_JOB in that job only.
+ * the write permissions of PUBLISH_JOB and of PR_AGENT in their job only.
  */
 function isAllowed(key: string, level: unknown, scope: Scope): boolean {
   if (scope.publisher && PUBLISH_PERMISSIONS.get(key) === level) {
+    return true;
+  }
+  if (scope.reviewer && PR_AGENT.writes.get(key) === level) {
     return true;
   }
   if (key === 'contents') {
@@ -69,6 +75,10 @@ function permissionProblems(value: unknown, scope: Scope): string[] {
   return problems;
 }
 
+function isEmptyMapping(value: unknown): boolean {
+  return isMapping(value) && Object.keys(value).length === 0;
+}
+
 export function checkPermissions(file: string, job: string | null, holder: Mapping, hostedOnly: boolean): Violation[] {
   const where = job === null ? 'top-level ' : '';
   if (holder['permissions'] === undefined) {
@@ -76,7 +86,16 @@ export function checkPermissions(file: string, job: string | null, holder: Mappi
       ? [{ file, job, rule: 'R5', message: 'top-level permissions are missing: add "permissions: contents: read"' }]
       : [];
   }
-  const scope = { hostedOnly, topLevel: job === null, publisher: file === PUBLISH_JOB.file && job === PUBLISH_JOB.job };
+  // pr-agent.yml grants nothing at the top (`permissions: {}`), which is less than the `contents: read` asked elsewhere.
+  if (job === null && file === PR_AGENT.file && isEmptyMapping(holder['permissions'])) {
+    return [];
+  }
+  const scope = {
+    hostedOnly,
+    topLevel: job === null,
+    publisher: file === PUBLISH_JOB.file && job === PUBLISH_JOB.job,
+    reviewer: job !== null && isPrAgentCall(file, job, holder['uses']),
+  };
   return permissionProblems(holder['permissions'], scope).map((problem) => ({
     file,
     job,

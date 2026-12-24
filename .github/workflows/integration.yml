@@ -62,7 +62,7 @@ jobs:
   # without a server. Coverage is measured by the `coverage` job, not here.
   postgres:
     name: postgres
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64, lan]
     # Meant to take about 5 minutes; the first runs are unmeasured. Less than the age at which the sweep drops a database.
     timeout-minutes: 30
     environment: ci-postgres

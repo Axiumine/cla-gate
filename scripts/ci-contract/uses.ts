@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { isMap, isScalar, isSeq } from 'yaml';
+import { isPrAgentCall } from '../ci/lib/pr-agent.ts';
 
 // E20-S09: the pinning rule. Every `uses:` of a job or a step is `owner/repo@<40 hex digit commit SHA>` followed on the same
-// line by a `# vX.Y.Z` comment, so Dependabot can move the SHA and the comment together. Local actions (`./...`) are exempt.
+// line by a `# vX.Y.Z` comment, so Dependabot can move the SHA and the comment together. Local actions (`./...`) are exempt,
+// and so is the one call of PR_AGENT (scripts/ci/lib/pr-agent.ts), which is held to its tag.
 
 const SHA_40 = /^[0-9a-f]{40}$/;
 const SEGMENT = /^[\w.-]+$/;
@@ -54,7 +56,7 @@ function isPinned(value: string): boolean {
 /** What is wrong with one `uses:` (`file` and the job go into the sentence); empty when it is pinned and commented. */
 function pinProblems(file: string, use: Use): string[] {
   const where = `${file}: job "${use.job}" ${use.where}`;
-  if (LOCAL_ACTION.test(use.value)) {
+  if (LOCAL_ACTION.test(use.value) || (use.where === 'the job' && isPrAgentCall(file, use.job, use.value))) {
     return [];
   }
   if (!isPinned(use.value)) {
