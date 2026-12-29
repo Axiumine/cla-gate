@@ -84,6 +84,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -180,6 +182,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -274,6 +278,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -385,6 +391,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -474,6 +482,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -568,6 +578,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"

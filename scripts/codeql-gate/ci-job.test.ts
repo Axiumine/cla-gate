@@ -139,14 +139,18 @@ test('the matrix is the two languages, none stops the other, and their results a
 });
 
 // The step schema is strict, so a step with an `if:` or any key beyond the ones listed would fail to parse.
-test('the analyze steps are checkout, init and analyze, in that order, none conditional or allowed to fail softly', () => {
+test('the analyze steps are the hook cleanup, checkout, init and analyze, in that order, none conditional or allowed to fail softly', () => {
   expect(analyze.steps.map((each) => each.name)).toEqual([
+    'Remove git hooks left in the workspace',
     'Check out the repository',
     'Initialize CodeQL',
     'Analyze and upload the results to code scanning',
   ]);
   expect(active).not.toContain('continue-on-error');
-  expect(analyze.steps.filter((each) => each.run !== undefined)).toEqual([]);
+  // The one script of the job: a hook left in the persistent workspace would fail the checkout.
+  expect(analyze.steps.flatMap((each) => (each.run === undefined ? [] : [each.run]))).toEqual([
+    `rm -rf "\${GITHUB_WORKSPACE:?}/.git/hooks"`,
+  ]);
 });
 
 test('the checkout does not keep the token and starts clean; init is build-mode none with security-extended', () => {

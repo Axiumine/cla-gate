@@ -22,6 +22,7 @@ const DOCKER = 'docker';
 const PUSH = `${DOCKER} push`;
 const LOGIN = `${DOCKER} login`;
 const LOGOUT = 'Log out of ghcr.io';
+const CLEAR_HOOKS = 'Remove git hooks left in the workspace';
 
 const stepSchema = z.object({
   name: z.string(),
@@ -69,6 +70,7 @@ test('version runs on the CI server for ten minutes at most, with the whole hist
   expect(version['runs-on']).toBe('runner4');
   expect(version['timeout-minutes']).toBe(10);
   expect(names(version)).toEqual([
+    CLEAR_HOOKS,
     'Check out the repository',
     'Read the version from the tag',
     'Require the tagged commit to be on main',
@@ -263,6 +265,7 @@ test('publish runs on the CI server for an hour at most, and its environment hol
 
 test('the steps are the checkout, the version, the build, the push, the attestation, the logout, the notes and the release, in that order', () => {
   expect(names(publish)).toEqual([
+    CLEAR_HOOKS,
     'Check out the repository',
     'Write the version of this release into package.json (never committed)',
     'Build the container image',

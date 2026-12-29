@@ -67,6 +67,10 @@ jobs:
       matrix:
         language: [actions, javascript-typescript]
     steps:
+      # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+      - name: Remove git hooks left in the workspace
+        shell: bash
+        run: rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -101,7 +101,7 @@ test('yarn gate runs the gate hook, pre-push has the one job that type checks, a
   const manifest = z
     .object({ scripts: z.record(z.string(), z.string()) })
     .parse(parse(readText(path.join(ROOT, 'package.json'))));
-  expect(manifest.scripts['gate']).toBe('lefthook run gate --all-files');
+  expect(manifest.scripts['gate']).toBe('lefthook run gate --all-files --no-auto-install');
   const job = z.object({ name: z.string(), run: z.string().optional() });
   const hooks = z
     .object({
