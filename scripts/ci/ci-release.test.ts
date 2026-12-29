@@ -21,6 +21,7 @@ const FILE = '.github/workflows/release.yml';
 const DOCKER = 'docker';
 const PUSH = `${DOCKER} push`;
 const LOGIN = `${DOCKER} login`;
+const LOGOUT = 'Log out of ghcr.io';
 
 const stepSchema = z.object({
   name: z.string(),
@@ -80,7 +81,8 @@ test('version runs on the CI server for ten minutes at most, with the whole hist
 
 test('no step of version or publish has a condition or interpolates anything into its script: the tag reaches bash by env only', () => {
   for (const each of [...version.steps, ...publish.steps]) {
-    expect(each.if, each.name).toBeUndefined();
+    // The one condition: the cleanup of the registry login also runs after a failed step.
+    expect(each.if, each.name).toBe(each.name === LOGOUT ? expression('always()') : undefined);
     expect(each.run ?? '', each.name).not.toContain('${{');
   }
   expect(step(version, 'Read the version from the tag').env).toEqual({ TAG: expression('github.ref_name') });
@@ -268,7 +270,7 @@ test('the steps are the checkout, the version, the build, the push, the attestat
     'Attest the build provenance of the image',
     'Fetch the release notes',
     'Create the GitHub Release',
-    'Log out of ghcr.io',
+    LOGOUT,
   ]);
   expect(step(publish, 'Check out the repository').with).toEqual({ 'persist-credentials': false });
 });

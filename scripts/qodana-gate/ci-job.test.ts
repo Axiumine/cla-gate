@@ -33,7 +33,7 @@ const GATE = 'Require QODANA_TOKEN (fail closed)';
 const SCAN = 'Qodana scan';
 const UPLOAD = 'Upload the Qodana findings (SARIF)';
 const UPLOAD_CONDITION = expression("always() && steps.scan.outcome != 'skipped'");
-const PICK_USER = 'Pick the Qodana container user';
+const PICK_STEP = 'Pick the Qodana container user';
 
 function step(name: string) {
   const found = job.steps.find((candidate) => candidate.name === name);
@@ -98,7 +98,7 @@ test('the steps are the preflight, the token gate, the standard setup, the scan 
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Install dependencies',
-    PICK_USER,
+    PICK_STEP,
     SCAN,
     UPLOAD,
   ]);
@@ -242,14 +242,14 @@ test('qodana.yaml says the same: a check of every release that fails closed, nev
 });
 
 /** Runs the step that picks the container user in bash with a stub `docker`, and returns its exit code and its output. */
-function pickUser(securityOptions: string, code = 0) {
+function pickContainerAccount(securityOptions: string, code = 0) {
   const bin = tempDir();
   const output = path.join(bin, 'output');
   writeExecutable(path.join(bin, 'docker'), `#!/bin/sh\nprintf '%s\\n' '${securityOptions}'\nexit ${code}\n`);
   writeExecutable(output, '');
   const result = spawnSync(
     findOnPath('bash'),
-    ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step(PICK_USER).run ?? ''],
+    ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step(PICK_STEP).run ?? ''],
     {
       cwd: bin,
       env: { PATH: `${bin}:/usr/bin:/bin`, GITHUB_OUTPUT: output },
@@ -261,10 +261,13 @@ function pickUser(securityOptions: string, code = 0) {
 
 // A rootless daemon maps the container's root to the runner user, the only uid that can write the mounted results folder.
 test('the scan runs as 0:0 on a rootless daemon, and as the default user on a rootful one', () => {
-  expect(pickUser('[name=seccomp,profile=builtin name=rootless]')).toEqual({ code: 0, output: 'args=--user 0:0\n' });
-  expect(pickUser('[name=apparmor name=seccomp,profile=builtin]')).toEqual({ code: 0, output: '' });
+  expect(pickContainerAccount('[name=seccomp,profile=builtin name=rootless]')).toEqual({
+    code: 0,
+    output: 'args=--user 0:0\n',
+  });
+  expect(pickContainerAccount('[name=apparmor name=seccomp,profile=builtin]')).toEqual({ code: 0, output: '' });
 });
 
 test('a daemon that cannot be asked fails the step instead of picking a user', () => {
-  expect(pickUser('', 1).code).not.toBe(0);
+  expect(pickContainerAccount('', 1).code).not.toBe(0);
 });
