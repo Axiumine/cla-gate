@@ -57,7 +57,7 @@ test.each([['static'], ['coverage-shard'], ['coverage'], ['leaks']])(
   (job) => {
     const { code, out } = run(preflight(job), {});
     expect(code).toBe(0);
-    expect(out).toMatch(/^runner: Linux \w+, user \w+\n/);
+    expect(out).toMatch(/^runner: Linux \w+, user [\w-]+\n/);
     expect(out).toContain('free space in the workspace: 10000 MiB');
   },
 );
@@ -117,7 +117,7 @@ test('the container preflight prints the versions of the daemon and of Compose',
 test('the semgrep preflight passes with git, curl, tar, python3 and pipx, and needs no Docker', () => {
   const { code, out } = run(preflight('semgrep'), { stubs: { python3: 0, pipx: 0 } });
   expect(code).toBe(0);
-  expect(out).toMatch(/^runner: Linux \w+, user \w+\n/);
+  expect(out).toMatch(/^runner: Linux \w+, user [\w-]+\n/);
   expect(out).not.toContain('docker');
 });
 
@@ -139,7 +139,7 @@ test('the semgrep preflight lists everything that is missing, and still checks t
 test('the trivy preflight passes with git, curl, tar and sha256sum, and needs no Docker', () => {
   const { code, out } = run(preflight('trivy'), { stubs: { sha256sum: 0 } });
   expect(code).toBe(0);
-  expect(out).toMatch(/^runner: Linux \w+, user \w+\n/);
+  expect(out).toMatch(/^runner: Linux \w+, user [\w-]+\n/);
   expect(out).not.toContain('docker');
 });
 

@@ -96,7 +96,7 @@ test('a leg runs its quarter with coverage and the blob reporter, and turns off 
   expect(tests.run).toBe(
     `yarn vitest run --coverage --shard="$SHARD/${SHARDS}" --reporter=default --reporter=github-actions --reporter=blob --outputFile.blob="${BLOBS}/blob-$SHARD-${SHARDS}.json" --coverage.reporter=text-summary --coverage.thresholds.100=false`,
   );
-  expect(tests.env).toEqual({ CI: '1', SHARD: expression('matrix.index') });
+  expect(tests.env).toEqual({ CI: '1', SHARD: expression('matrix.index'), VITEST_MAX_WORKERS: '24' });
   expect(tests['continue-on-error']).toBeUndefined();
   // Nothing but the thresholds of a quarter is turned off, and nowhere else: not the files that count, not the metrics.
   const everything = shard.steps.map((each) => each.run ?? '').join('\n');

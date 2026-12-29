@@ -261,24 +261,25 @@ test('publish runs on the CI server for an hour at most, and its environment hol
   });
 });
 
-test('the steps are the checkout, the version, the build, the push, the attestation, the notes, the release and the logout, in that order', () => {
+test('the steps are the checkout, the version, the build, the push, the attestation, the logout, the notes and the release, in that order', () => {
   expect(names(publish)).toEqual([
     'Check out the repository',
     'Write the version of this release into package.json (never committed)',
     'Build the container image',
     'Push the container image',
     'Attest the build provenance of the image',
+    LOGOUT,
     'Fetch the release notes',
     'Create the GitHub Release',
-    LOGOUT,
   ]);
   expect(step(publish, 'Check out the repository').with).toEqual({ 'persist-credentials': false });
 });
 
-test('the runner stays after the job, so the job logs out of the registry last, also after a failed step', () => {
-  const logout = publish.steps.at(-1);
-  expect(logout?.if).toBe(expression('always()'));
-  expect(logout?.run).toBe(`${DOCKER} logout ghcr.io`);
+test('the runner stays after the job, so it logs out of the registry once the attestation is stored, also after a failed step', () => {
+  const logout = step(publish, LOGOUT);
+  expect(names(publish).indexOf(LOGOUT)).toBe(names(publish).indexOf('Attest the build provenance of the image') + 1);
+  expect(logout.if).toBe(expression('always()'));
+  expect(logout.run).toBe(`${DOCKER} logout ghcr.io`);
 });
 
 test('every action of release.yml is pinned to a full commit SHA with a release comment, and the artifact is the one version keeps', () => {

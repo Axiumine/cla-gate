@@ -102,7 +102,11 @@ jobs:
       - name: Keep Trivy's cache in the runner temp directory
         run: echo "TRIVY_CACHE_DIR=$RUNNER_TEMP/trivy-cache" >> "$GITHUB_ENV"
       # The gate hook skips Semgrep when the binary is absent: prove it is there, so that the scan cannot vanish.
+      # Vitest starts one worker per CPU. The CI server has 104 threads and four runners: with a hundred workers under coverage
+      # the heaviest server tests passed their 30 s limit (2026-12-29), so a run takes a quarter of the threads.
       - name: The gate (yarn gate)
+        env:
+          VITEST_MAX_WORKERS: "24"
         run: |
           command -v semgrep
           command -v trivy

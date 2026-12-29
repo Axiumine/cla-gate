@@ -222,6 +222,9 @@ jobs:
         env:
           CI: "1"
           SHARD: ${{ matrix.index }}
+          # One worker per CPU is Vitest's default: the CI server has 104 threads and four runners, and with a hundred workers
+          # the heaviest tests passed their time limit. A shard takes a quarter of the threads.
+          VITEST_MAX_WORKERS: "24"
       # The placeholder is put back by the merge job. A step that cannot do this exactly fails the leg: a blob that keeps the
       # runner's path would merge into a wrong, lower coverage.
       - name: Make the blob independent of the workspace path
