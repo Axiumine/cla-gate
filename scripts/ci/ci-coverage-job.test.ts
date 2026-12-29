@@ -36,7 +36,7 @@ const jobSchema = z.object({
   name: z.string(),
   needs: z.unknown().optional(),
   if: z.string().optional(),
-  'runs-on': z.tuple([z.literal('self-hosted'), z.literal('Linux'), z.literal('X64')]),
+  'runs-on': z.literal('runner4'),
   'timeout-minutes': z.number(),
   strategy: z.unknown().optional(),
   'continue-on-error': z.unknown().optional(),
@@ -96,7 +96,7 @@ test('a leg runs its quarter with coverage and the blob reporter, and turns off 
   expect(tests.run).toBe(
     `yarn vitest run --coverage --shard="$SHARD/${SHARDS}" --reporter=default --reporter=github-actions --reporter=blob --outputFile.blob="${BLOBS}/blob-$SHARD-${SHARDS}.json" --coverage.reporter=text-summary --coverage.thresholds.100=false`,
   );
-  expect(tests.env).toEqual({ CI: '1', SHARD: expression('matrix.index') });
+  expect(tests.env).toEqual({ CI: '1', SHARD: expression('matrix.index'), VITEST_MAX_WORKERS: '24' });
   expect(tests['continue-on-error']).toBeUndefined();
   // Nothing but the thresholds of a quarter is turned off, and nowhere else: not the files that count, not the metrics.
   const everything = shard.steps.map((each) => each.run ?? '').join('\n');

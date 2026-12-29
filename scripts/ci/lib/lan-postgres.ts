@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 //
-// What a CI job does before it points the tests at the shared LAN server (`yarn ci:postgres lan`): hide the password in the
-// log, check the server and its roles (lan-server-check.ts), and drop the databases that earlier jobs left behind. Nothing
-// here ever prints the URL or the password.
+// What a CI job does before it points the tests at the server of the CI role (`yarn ci:postgres lan`, named after the shared
+// LAN server it was written for, now the stand-in of `start-shared`): hide the password in the log, check the server and its
+// roles (lan-server-check.ts), and drop the databases that earlier jobs left behind. Nothing here ever prints the URL or the
+// password.
 import { z } from 'zod';
 import { isStaleCiDatabase } from './ci-database.ts';
 import type { Env } from './env.ts';
@@ -20,7 +21,7 @@ export interface LanDeps {
   readonly appendFile: (file: string, text: string) => void;
 }
 
-const NO_URL = 'CI_DATABASE_URL is empty: the job needs the environment ci-postgres (docs/ci-runners.md)';
+const NO_URL = 'CI_DATABASE_URL is empty: run `yarn ci:postgres start-shared` first (docs/ci-runners.md)';
 const BAD_URL = 'CI_DATABASE_URL is not a postgres:// URL (the value is not shown)';
 
 /** Only databases that this role owns and that start as CI's do; which of them go is {@link isStaleCiDatabase}'s decision. */
@@ -81,10 +82,10 @@ export async function prepareLan(env: Env, io: Io, deps: LanDeps): Promise<void>
   const admin = await deps.connect(url);
   try {
     const version = await checkServer(admin);
-    io.out(`the LAN server answers: PostgreSQL ${version}`);
+    io.out(`the server answers: PostgreSQL ${version}`);
     const summary = variable(env, 'GITHUB_STEP_SUMMARY');
     if (summary !== '') {
-      deps.appendFile(summary, `### LAN PostgreSQL server\n\nPostgreSQL ${version}\n\n`);
+      deps.appendFile(summary, `### PostgreSQL server of the CI role\n\nPostgreSQL ${version}\n\n`);
     }
     await sweep(admin, io, deps.sleep);
   } finally {

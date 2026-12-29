@@ -5,34 +5,28 @@
 # the Trivy and Qodana vulnerability data) or that take long (postgres-parity, leaks, server-soak). release.yml calls this file
 # for every pushed tag vX.Y.Z, and the release is published only when every job here is green (CONTRIBUTING.md, "Releases").
 # The mutation gate is mutation.yml, which release.yml calls after this file.
-# A run by hand is possible on any branch; the jobs that need the CI database run only where the environment ci-postgres
-# allows (main and the tags v*).
+# A run by hand is possible on any branch.
 #
-# Runners: the jobs that run on the shared self-hosted runner spell it as the literal list [self-hosted, Linux, X64].
-# `qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN), which the runner policy keeps off the shared runners,
-# so it runs on the literal ubuntu-24.04 (GitHub-hosted, a fresh virtual machine per run). docs/ci-runners.md is the policy,
-# and `yarn ci:runners` enforces it on this directory.
+# Runners: every job runs on the maintainer's CI server, whose persistent runners are shared with other repositories, the
+# literal `runner4`. It reaches no LAN. docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
+# `qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN), which since 2026-12-29 (maintainer's decision) the
+# server holds for it.
 #
-# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets but the CI database URL of the jobs
-# `postgres-parity` and `server-soak` (environment ci-postgres, in the env of two steps of each only), persist-credentials:
-# false, a clean checkout, no sudo, tool state kept in the runner's temp directory, a unique container name per run, cleanup in
-# an `if: always()` step, and no git hooks (the root postinstall skips `lefthook install` when CI is set: a hook in a
-# persistent workspace would fail the next run's checkout once node_modules is gone).
+# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secret but QODANA_TOKEN in the job `qodana`,
+# persist-credentials: false, a clean checkout, no sudo, tool state kept in the runner's temp directory, a unique container
+# name per run, cleanup in an `if: always()` step, and no git hooks (the root postinstall skips `lefthook install` when CI is
+# set: a hook in a persistent workspace would fail the next run's checkout once node_modules is gone).
 #
 # Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
-# No secret but QODANA_TOKEN in the job `qodana` and CI_DATABASE_URL in `postgres-parity` and `server-soak`, no
-# pull_request_target, and no untrusted input is interpolated into a `run:` block.
+# No secret but QODANA_TOKEN in the job `qodana`, no pull_request_target, and no untrusted input is interpolated into a
+# `run:` block.
 name: Candidate
 
 on:
   # release.yml, for every pushed tag vX.Y.Z. QODANA_TOKEN is the one repository secret this file reads (the job `qodana`).
-  # CI_DATABASE_URL is a secret of the environment ci-postgres (`postgres-parity`, `server-soak`): a called workflow sees an
-  # environment secret only when its caller names it, and is given an empty string otherwise.
   workflow_call:
     secrets:
       QODANA_TOKEN:
-        required: true
-      CI_DATABASE_URL:
         required: true
   # A run by hand, for a person who asks for one.
   workflow_dispatch:
@@ -60,7 +54,7 @@ jobs:
   # No SARIF upload, no artifact and no cache of rules/: the Semgrep Rules License v1.0 restricts redistribution.
   semgrep:
     name: semgrep
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: runner4
     timeout-minutes: 20
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs. python3 and pipx are needed
@@ -90,6 +84,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -153,7 +149,7 @@ jobs:
   # No image is built or scanned: Trivy only reads files.
   trivy:
     name: trivy
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: runner4
     timeout-minutes: 20
     env:
       TRIVY_NO_PROGRESS: "true"
@@ -186,6 +182,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -251,7 +249,7 @@ jobs:
   # `node --heap-prof --heap-prof-dir=reports/leaks`) are uploaded when a step fails.
   leaks:
     name: leaks
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: runner4
     timeout-minutes: 60
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs.
@@ -280,6 +278,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -348,18 +348,17 @@ jobs:
           if-no-files-found: ignore
 
   # The ordinary server tests on a real PostgreSQL 19 server, so a difference between it and PGlite, or between the PGlite
-  # driver and node-postgres, shows up before a release. A release check: no condition on the job or a step, and it fails
-  # without the secret or when the server does not answer. It runs the `server` project without the files
-  # that `postgres` (integration.yml) already ran on this commit (`yarn ci:postgres-tests parity`), so no test runs on both
-  # stages, in one leg with a database per Vitest worker (CLA_PG_PER_WORKER=1) on the shared LAN server, as the role
-  # `cla_ci`. The URL is the secret CI_DATABASE_URL of the environment `ci-postgres` (main and the tags v* only), in the
-  # env of two steps only. `yarn ci:postgres lan` masks the password, checks the server and drops CI's leftovers.
+  # driver and node-postgres, shows up before a release. A release check: no condition on the job or a step but the cleanup,
+  # and it fails when the server does not answer. It runs the `server` project without the files that `postgres`
+  # (integration.yml) already ran on this commit (`yarn ci:postgres-tests parity`), so no test runs on both stages, in one
+  # leg with a database per Vitest worker (CLA_PG_PER_WORKER=1) on a container of the job set up as the shared server of the
+  # LAN was (`yarn ci:postgres start-shared`: the CI server reaches no LAN), as the role `cla_ci`. `yarn ci:postgres lan`
+  # checks the server and the role.
   postgres-parity:
     name: postgres-parity
-    runs-on: [self-hosted, Linux, X64, lan]
+    runs-on: runner4
     # 11 min 23 s in its one green run so far (47944744399, 2026-12-08). 60 is the most rule R4 allows.
     timeout-minutes: 60
-    environment: ci-postgres
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs.
       - name: Preflight (runner capabilities)
@@ -381,12 +380,19 @@ jobs:
             echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
             exit 1
           fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::the Docker daemon is not reachable by $(id -un): install Docker or add the runner user to the docker group (docs/ci-runners.md)"
+            exit 1
+          fi
+          echo "docker server $(docker version --format '{{.Server.Version}}')"
       # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
       # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
       # temp directory, which the runner cleans, not in the shared home directory or /tmp.
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -419,31 +425,31 @@ jobs:
           restore-keys: yarn-${{ runner.os }}-
       - name: Install dependencies
         run: yarn install --immutable
-      - name: Prepare the LAN PostgreSQL server (mask, version, leftovers)
+      - name: Start the PostgreSQL 19 container that stands in for the shared server
+        run: yarn ci:postgres start-shared
+      - name: Check the server and its roles (mask, version, leftovers)
         run: yarn ci:postgres lan
-        env:
-          CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
-      - name: Server tests on the LAN server, one database per worker
+      - name: Server tests as the CI role, one database per worker
         run: yarn ci:postgres-tests parity
-        env:
-          DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+      - name: Remove the PostgreSQL container
+        if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
+        run: yarn ci:postgres stop
 
   # The memory soak of the server process (docs/quality-gates.md, "Server memory soak"). A release check like every job here. The server
   # as `yarn start` boots it, with pg-boss, is given the same load again and again in one Node process with forced
   # collections between the rounds, and the job fails when the objects it keeps still grow. GitHub is faked in the process.
   # `yarn soak:control` comes first and needs no database server: it proves that the soak fails on a server that leaks on
-  # purpose, passes without the leak and reports an error when the jobs are not worked. The soak itself uses the shared LAN
-  # server as `postgres-parity` does: the secret CI_DATABASE_URL of the environment `ci-postgres`, in the env of two steps
-  # only, `yarn ci:postgres lan` before it, a database `cla_ci_*` of its own that it drops at the end (a later job's sweep
-  # drops the one of a run that was killed), and the server connected as `cla_app`. `scripts/ci/postgres-tests.ts soak` sets
-  # the flag for that name and runs what `yarn soak` runs. Its step starts it with `exec node`, not through Yarn: a cancel or
-  # a timeout signals only the first process of a step, and the soak drops its database when the signal reaches it.
+  # purpose, passes without the leak and reports an error when the jobs are not worked. The soak itself uses a container of
+  # the job set up as the shared server of the LAN was, as `postgres-parity` does: `yarn ci:postgres start-shared` and
+  # `yarn ci:postgres lan` before it, a database `cla_ci_*` of its own that it drops at the end, and the server connected as
+  # `cla_app`. `scripts/ci/postgres-tests.ts soak` sets the flag for that name and runs what `yarn soak` runs. Its step
+  # starts it with `exec node`, not through Yarn: a cancel or a timeout signals only the first process of a step, and the
+  # soak drops its database when the signal reaches it.
   server-soak:
     name: server-soak
-    runs-on: [self-hosted, Linux, X64, lan]
+    runs-on: runner4
     # 3 min 46 s in its one run so far (47944744399, 2026-12-08).
     timeout-minutes: 20
-    environment: ci-postgres
     steps:
       # Fails fast, before anything is downloaded, when the runner lacks what the job needs.
       - name: Preflight (runner capabilities)
@@ -465,12 +471,19 @@ jobs:
             echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
             exit 1
           fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::the Docker daemon is not reachable by $(id -un): install Docker or add the runner user to the docker group (docs/ci-runners.md)"
+            exit 1
+          fi
+          echo "docker server $(docker version --format '{{.Server.Version}}')"
       # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
       # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
       # temp directory, which the runner cleans, not in the shared home directory or /tmp.
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
@@ -505,20 +518,21 @@ jobs:
         run: yarn install --immutable
       - name: Positive control (the soak must fail on a leak, pass without one and report an error)
         run: yarn soak:control
-      - name: Prepare the LAN PostgreSQL server (mask, version, leftovers)
+      - name: Start the PostgreSQL 19 container that stands in for the shared server
+        run: yarn ci:postgres start-shared
+      - name: Check the server and its roles (mask, version, leftovers)
         run: yarn ci:postgres lan
-        env:
-          CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
-      - name: Server memory soak on the LAN server, with pg-boss
+      - name: Server memory soak as the CI role, with pg-boss
         run: exec node scripts/ci/postgres-tests.ts soak
-        env:
-          DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+      - name: Remove the PostgreSQL container
+        if: ${{ always() && env.CLA_PG_CONTAINER != '' }}
+        run: yarn ci:postgres stop
 
   # E20-S08: Qodana (JetBrains, qodana-js), a check of every release that fails closed. It needs a paid licence and the secret
-  # QODANA_TOKEN, which release.yml hands to this file. It runs on a GitHub-hosted runner: the secret must not reach the shared
-  # self-hosted runners (docs/ci-runners.md, "Where each job runs and why"), and a fresh ubuntu-24.04 machine holds it for one
-  # run only. It is in this file and not on pull requests because it scans the whole project (pr-mode off) and its
-  # vulnerability data changes without a commit. So no pull request, and no fork, ever reaches this job.
+  # QODANA_TOKEN, which release.yml hands to this file. It runs on the CI server, which holds the secret for this job
+  # (maintainer's decision, 2026-12-29; docs/ci-runners.md, "Where each job runs and why"). It is in this file and not on pull
+  # requests because it scans the whole project (pr-mode off) and its vulnerability data changes without a commit. So no pull
+  # request, and no fork, ever reaches this job.
   # The job must never be skipped: a skipped job counts as a pass, which would make the gate fake. It
   # has no `needs` and no `if`, and its first step turns the job red without the token. The only condition is the one of the
   # SARIF upload (scripts/ci-contract/ and scripts/qodana-gate/ pin this). The Qodana action fails the step when the quality
@@ -529,11 +543,51 @@ jobs:
   # (`--linter`); refresh the digest with the tag: a test keeps the two in step.
   qodana:
     name: qodana
-    runs-on: ubuntu-24.04
+    runs-on: runner4
     timeout-minutes: 30
     permissions:
       contents: read
     steps:
+      - name: Preflight (runner capabilities)
+        shell: bash
+        run: |
+          set -eu
+          echo "runner: $(uname -sm), user $(id -un)"
+          missing=""
+          for tool in git curl tar; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Runner preflight::missing on this runner:$missing (docs/ci-runners.md, Known unknowns)"
+            exit 1
+          fi
+          free_mib=$(df -Pk . | awk 'NR==2 {print int($4/1024)}')
+          echo "free space in the workspace: $free_mib MiB"
+          if [ "$free_mib" -lt 4096 ]; then
+            echo "::error title=Runner preflight::only $free_mib MiB free in the workspace, 4096 needed (docs/ci-runners.md)"
+            exit 1
+          fi
+          if ! docker info >/dev/null 2>&1; then
+            echo "::error title=Runner preflight::the Docker daemon is not reachable by $(id -un): install Docker or add the runner user to the docker group (docs/ci-runners.md)"
+            exit 1
+          fi
+          echo "docker server $(docker version --format '{{.Server.Version}}')"
+      # Nothing outside the workspace and the tool cache: Corepack, Yarn, npm, the XDG data and cache directories (Vitest's
+      # token, Biome's cache) and the temp directory (Node's compile cache, test scratch files) all live in the runner's
+      # temp directory, which the runner cleans, not in the shared home directory or /tmp.
+      - name: Keep tool state in the runner temp directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
+          {
+            echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
+            echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"
+            echo "npm_config_cache=$RUNNER_TEMP/npm"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
       # Fails closed: nothing here ends green without a token. ${VAR:-} keeps `set -u` from replacing the message below with
       # "unbound variable" when a variable is not set at all.
       - name: Require QODANA_TOKEN (fail closed)
@@ -565,13 +619,25 @@ jobs:
       # The dependencies give the TypeScript inspections something to resolve imports against. No install script runs.
       - name: Install dependencies
         run: yarn install --immutable --mode=skip-build
+      # Rootless Docker, as on the CI server, maps the container's root to the runner user and every other uid to a sub-uid that
+      # cannot write the mounted results, so there the scan runs as 0:0; a rootful daemon keeps the default, which leaves no
+      # root-owned files behind.
+      - name: Pick the Qodana container user
+        id: qodana-user
+        shell: bash
+        run: |
+          set -eu
+          security=$(docker info --format '{{.SecurityOptions}}')
+          case "$security" in
+            *name=rootless*) echo "args=--user 0:0" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Qodana scan
         id: scan
         uses: JetBrains/qodana-action@ebc36052f1e11cb3d0c02c2de950d70d538d9e30 # v2026.3.2
         env:
           QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
         with:
-          args: --linter jetbrains/qodana-js:2026.2@sha256:aadf928b1e8e846069f74edbf00aca614336708402b795f8c539fa06e766a096
+          args: --linter jetbrains/qodana-js:2026.2@sha256:aadf928b1e8e846069f74edbf00aca614336708402b795f8c539fa06e766a096 ${{ steps.qodana-user.outputs.args }}
           pr-mode: false
           post-pr-comment: false
           upload-result: false

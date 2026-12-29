@@ -30,8 +30,8 @@ jobs:
   dependabot-review-check:
     name: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'pr-agent / Review' || 'pr-agent placeholder' }}
     if: github.event.pull_request.user.login == 'dependabot[bot]'
-    # The one runs-on expression the runner guard accepts: under this `if` it is always dependabot-ci.
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}
+    # A Dependabot branch is of this repository, never a fork: the job runs on the CI server.
+    runs-on: runner4
     timeout-minutes: 5
     permissions: {}
     steps:

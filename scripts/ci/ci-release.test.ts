@@ -21,6 +21,8 @@ const FILE = '.github/workflows/release.yml';
 const DOCKER = 'docker';
 const PUSH = `${DOCKER} push`;
 const LOGIN = `${DOCKER} login`;
+const LOGOUT = 'Log out of ghcr.io';
+const CLEAR_HOOKS = 'Remove git hooks left in the workspace';
 
 const stepSchema = z.object({
   name: z.string(),
@@ -64,10 +66,11 @@ function bash(run: string | undefined, cwd: string, env: Readonly<Record<string,
 
 // --------------------------------------------------------------------------- version
 
-test('version runs on GitHub-hosted ubuntu-24.04 for ten minutes at most, with the whole history, and keeps no credentials', () => {
-  expect(version['runs-on']).toBe('ubuntu-24.04');
+test('version runs on the CI server for ten minutes at most, with the whole history, and keeps no credentials', () => {
+  expect(version['runs-on']).toBe('runner4');
   expect(version['timeout-minutes']).toBe(10);
   expect(names(version)).toEqual([
+    CLEAR_HOOKS,
     'Check out the repository',
     'Read the version from the tag',
     'Require the tagged commit to be on main',
@@ -80,7 +83,8 @@ test('version runs on GitHub-hosted ubuntu-24.04 for ten minutes at most, with t
 
 test('no step of version or publish has a condition or interpolates anything into its script: the tag reaches bash by env only', () => {
   for (const each of [...version.steps, ...publish.steps]) {
-    expect(each.if, each.name).toBeUndefined();
+    // The one condition: the cleanup of the registry login also runs after a failed step.
+    expect(each.if, each.name).toBe(each.name === LOGOUT ? expression('always()') : undefined);
     expect(each.run ?? '', each.name).not.toContain('${{');
   }
   expect(step(version, 'Read the version from the tag').env).toEqual({ TAG: expression('github.ref_name') });
@@ -250,8 +254,8 @@ test('the notes are uploaded for the publish job: one artifact, a missing file i
 
 // --------------------------------------------------------------------------- publish
 
-test('publish runs on GitHub-hosted ubuntu-24.04 for an hour at most, and its environment holds the version and the image', () => {
-  expect(publish['runs-on']).toBe('ubuntu-24.04');
+test('publish runs on the CI server for an hour at most, and its environment holds the version and the image', () => {
+  expect(publish['runs-on']).toBe('runner4');
   expect(publish['timeout-minutes']).toBe(60);
   expect(publish.env).toEqual({
     VERSION: expression('needs.version.outputs.version'),
@@ -259,17 +263,26 @@ test('publish runs on GitHub-hosted ubuntu-24.04 for an hour at most, and its en
   });
 });
 
-test('the steps are the checkout, the version, the build, the push, the attestation, the notes and the release, in that order', () => {
+test('the steps are the checkout, the version, the build, the push, the attestation, the logout, the notes and the release, in that order', () => {
   expect(names(publish)).toEqual([
+    CLEAR_HOOKS,
     'Check out the repository',
     'Write the version of this release into package.json (never committed)',
     'Build the container image',
     'Push the container image',
     'Attest the build provenance of the image',
+    LOGOUT,
     'Fetch the release notes',
     'Create the GitHub Release',
   ]);
   expect(step(publish, 'Check out the repository').with).toEqual({ 'persist-credentials': false });
+});
+
+test('the runner stays after the job, so it logs out of the registry once the attestation is stored, also after a failed step', () => {
+  const logout = step(publish, LOGOUT);
+  expect(names(publish).indexOf(LOGOUT)).toBe(names(publish).indexOf('Attest the build provenance of the image') + 1);
+  expect(logout.if).toBe(expression('always()'));
+  expect(logout.run).toBe(`${DOCKER} logout ghcr.io`);
 });
 
 test('every action of release.yml is pinned to a full commit SHA with a release comment, and the artifact is the one version keeps', () => {

@@ -99,11 +99,9 @@ test('the workflow asks for contents: read, only the analyze job adds security-e
   expect(active).not.toContain('GITHUB_TOKEN');
 });
 
-const ROUTING = expression(
-  "github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04'",
-);
+const ROUTING = expression("github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'runner4'");
 
-test('both jobs run on ubuntu-24.04, or dependabot-ci for Dependabot, with a timeout, so the runner guard accepts the file (R1 to R7)', () => {
+test('both jobs run on the CI server, or on ubuntu-24.04 for a fork, with a timeout, so the runner guard accepts the file (R1 to R7)', () => {
   expect(analyze['runs-on']).toBe(ROUTING);
   expect(codeql['runs-on']).toBe(ROUTING);
   expect(analyze['timeout-minutes']).toBe(30);
@@ -141,14 +139,18 @@ test('the matrix is the two languages, none stops the other, and their results a
 });
 
 // The step schema is strict, so a step with an `if:` or any key beyond the ones listed would fail to parse.
-test('the analyze steps are checkout, init and analyze, in that order, none conditional or allowed to fail softly', () => {
+test('the analyze steps are the hook cleanup, checkout, init and analyze, in that order, none conditional or allowed to fail softly', () => {
   expect(analyze.steps.map((each) => each.name)).toEqual([
+    'Remove git hooks left in the workspace',
     'Check out the repository',
     'Initialize CodeQL',
     'Analyze and upload the results to code scanning',
   ]);
   expect(active).not.toContain('continue-on-error');
-  expect(analyze.steps.filter((each) => each.run !== undefined)).toEqual([]);
+  // The one script of the job: a hook left in the persistent workspace would fail the checkout.
+  expect(analyze.steps.flatMap((each) => (each.run === undefined ? [] : [each.run]))).toEqual([
+    `rm -rf "\${GITHUB_WORKSPACE:?}/.git/hooks"`,
+  ]);
 });
 
 test('the checkout does not keep the token and starts clean; init is build-mode none with security-extended', () => {
@@ -261,7 +263,8 @@ test('the semgrep helper reads the file too: every job has a name, a timeout and
 test('the file header records why it is a file of its own, which events it uses and why the default setup stays off', () => {
   const header = text.slice(0, text.indexOf('\nname: CodeQL'));
   for (const reason of [
-    'Why a file of its own, on GitHub-hosted runners only',
+    'Why a file of its own',
+    'a pull request from a fork, which the expression sends to a GitHub-hosted',
     'Why pull_request and never pull_request_target',
     'Why no paths filter and no job-level `if`',
     "Why GitHub's default setup stays off",

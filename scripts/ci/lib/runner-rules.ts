@@ -5,25 +5,16 @@ import { describe, isList, isMapping, type Mapping, type Violation } from './gua
 import { isPrAgentCall } from './pr-agent.ts';
 
 const HOSTED_RUNNER = 'ubuntu-24.04';
-/** The default labels of the maintainer's Linux runners: any of them takes a job (docs/ci-runners.md). */
-const SELF_HOSTED_RUNNER: readonly string[] = ['self-hosted', 'Linux', 'X64'];
-/** The same with `lan`, the label of the runners that reach the LAN PostgreSQL server: the jobs of LAN_JOBS and no other. */
-const LAN_RUNNER: readonly string[] = [...SELF_HOSTED_RUNNER, 'lan'];
-/** `file#job` of the self-hosted jobs that need the LAN PostgreSQL server. */
-const LAN_JOBS: ReadonlySet<string> = new Set([
-  '.github/workflows/integration.yml#postgres',
-  '.github/workflows/candidate.yml#postgres-parity',
-  '.github/workflows/candidate.yml#server-soak',
-]);
+/** The one label of the runners of the maintainer's CI server: every job of this repository runs there (docs/ci-runners.md). */
+const CI_RUNNER = 'runner4';
 /**
- * The one `runs-on` expression allowed, character for character: a Dependabot pull request goes to the CI host outside the LAN
- * (label `dependabot-ci`), everything else to a GitHub-hosted runner. Only in the files of ROUTED_FILES, the ones with a job
- * that runs on a pull request (docs/ci-runners.md, Dependabot pull requests).
+ * The one `runs-on` expression allowed, character for character: a pull request from a fork goes to a GitHub-hosted runner, so
+ * that the workflow as committed keeps the fork's code off the CI server, everything else goes to the server. Only in the files
+ * of ROUTED_FILES, the ones whose jobs run the code of a pull request, and there a job may not name the server directly
+ * (docs/ci-runners.md, Dependabot pull requests).
  */
-const DEPENDABOT_ROUTING = `\${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}`;
-const ROUTED_FILES: ReadonlySet<string> = new Set(
-  ['codeql', 'pr', 'pr-agent'].map((name) => `.github/workflows/${name}.yml`),
-);
+const FORK_ROUTING = `\${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'runner4' }}`;
+const ROUTED_FILES: ReadonlySet<string> = new Set(['codeql', 'pr'].map((name) => `.github/workflows/${name}.yml`));
 const FORBIDDEN_TRIGGERS: ReadonlySet<string> = new Set(['pull_request_target', 'workflow_run']);
 /** A job on a shared persistent host may run for an hour at most; the runner's own limit is days. */
 const MAX_TIMEOUT_MINUTES = 60;
@@ -50,17 +41,9 @@ function timeoutCap(file: string, job: string): number {
   return file === LONG_JOB.file && job === LONG_JOB.job ? LONG_JOB.maxMinutes : MAX_TIMEOUT_MINUTES;
 }
 
-/** The self-hosted list of a job: a job that needs the LAN may not be picked up by a runner that cannot reach it. */
-function selfHostedList(file: string, job: string): readonly string[] {
-  return LAN_JOBS.has(`${file}#${job}`) ? LAN_RUNNER : SELF_HOSTED_RUNNER;
-}
-
-function exactRunner(value: unknown, list: readonly string[]): boolean {
-  return value === HOSTED_RUNNER || (isList(value) && JSON.stringify(value) === JSON.stringify(list));
-}
-
-function routed(file: string, value: unknown): boolean {
-  return value === DEPENDABOT_ROUTING && ROUTED_FILES.has(file);
+/** A job of a routed file picks its runner by the expression; any other job names the CI server. Both may be hosted. */
+function allowedRunner(file: string, value: unknown): boolean {
+  return value === HOSTED_RUNNER || value === (ROUTED_FILES.has(file) ? FORK_ROUTING : CI_RUNNER);
 }
 
 function triggerNames(on: unknown): string[] {
@@ -82,11 +65,11 @@ export function checkTriggers(file: string, on: unknown): Violation[] {
 export function checkRunsOn(file: string, job: string, runsOn: unknown, hostedOnly: boolean): Violation[] {
   if (hostedOnly) {
     const message = `runs-on must be the literal ${HOSTED_RUNNER} in this file, found ${describe(runsOn)}`;
-    return runsOn === HOSTED_RUNNER || routed(file, runsOn) ? [] : [{ file, job, rule: 'R2', message }];
+    return runsOn === HOSTED_RUNNER ? [] : [{ file, job, rule: 'R2', message }];
   }
-  const list = selfHostedList(file, job);
-  const message = `runs-on must be the literal ${HOSTED_RUNNER} or the literal list [${list.join(', ')}], found ${describe(runsOn)}`;
-  return exactRunner(runsOn, list) || routed(file, runsOn) ? [] : [{ file, job, rule: 'R1', message }];
+  const server = ROUTED_FILES.has(file) ? 'the fork routing expression' : `the literal ${CI_RUNNER}`;
+  const message = `runs-on must be the literal ${HOSTED_RUNNER} or ${server}, found ${describe(runsOn)}`;
+  return allowedRunner(file, runsOn) ? [] : [{ file, job, rule: 'R1', message }];
 }
 
 export function checkTimeout(file: string, job: string, minutes: unknown): Violation[] {

@@ -23,14 +23,8 @@ const stepSchema = z.object({
 });
 // The two runners the guard allows (docs/ci-runners.md). The break-glass edit changes the first into the second.
 const HOSTED = 'ubuntu-24.04';
-const SELF_HOSTED_LINES = /runs-on: \[self-hosted, Linux, X64(?:, lan)?\]/g;
-// The jobs that need the LAN PostgreSQL server: only the runners labelled `lan` reach it.
-const LAN_JOBS = ['postgres', 'postgres-parity', 'server-soak'];
-const runnerSchema = z.union([
-  z.literal(HOSTED),
-  z.tuple([z.literal('self-hosted'), z.literal('Linux'), z.literal('X64')]),
-  z.tuple([z.literal('self-hosted'), z.literal('Linux'), z.literal('X64'), z.literal('lan')]),
-]);
+const SERVER_LINES = /runs-on: runner4$/gm;
+const runnerSchema = z.union([z.literal(HOSTED), z.literal('runner4')]);
 const jobSchema = z.object({
   name: z.string(),
   'runs-on': runnerSchema,
@@ -68,17 +62,12 @@ const LONG_JOBS = new Map([
   ['leaks', 60],
   ['qodana', 30],
 ]);
-// The one job on a GitHub-hosted machine: `qodana` holds a secret that stays off the shared runners (E20-S08,
-// scripts/qodana-gate).
-const GITHUB_HOSTED_JOBS = ['qodana'];
-
 const stages = CI_WORKFLOWS.map((file) => ({
   file,
   text: readText(path.join(ROOT, file)),
   jobs: Object.entries(workflowSchema.parse(readYaml(file)).jobs),
 }));
 const jobs = new Map(stages.flatMap((stage) => stage.jobs));
-const sharedJobs = () => [...jobs.entries()].filter(([id]) => !GITHUB_HOSTED_JOBS.includes(id));
 const allSteps = [...jobs.values()].flatMap((job) => job.steps);
 
 function jobNamed(id: string) {
@@ -109,13 +98,9 @@ test('the job ids are unique across the CI workflows, and every job has its exac
   ]);
 });
 
-test('every job but qodana runs on the shared self-hosted runners, the LAN ones on `lan`, qodana on ubuntu-24.04, and each has a timeout', () => {
-  for (const [id, job] of sharedJobs()) {
-    const lan = LAN_JOBS.includes(id) ? ['lan'] : [];
-    expect(job['runs-on'], id).toEqual(['self-hosted', 'Linux', 'X64', ...lan]);
-  }
-  expect(GITHUB_HOSTED_JOBS.map((id) => jobNamed(id)['runs-on'])).toEqual([HOSTED]);
-  for (const [id, job] of [...jobs.entries()]) {
+test('every job runs on the CI server and each has a timeout', () => {
+  for (const [id, job] of jobs) {
+    expect(job['runs-on'], id).toBe('runner4');
     expect(job['timeout-minutes']).toBeGreaterThan(0);
     // The mutation shards (E20-S04), the leak scenarios (E20-S07, three browser runs and a download) and Qodana (E20-S08, a
     // 1 GiB linter image) are the long jobs; the guard caps every job at 60, the mutation job at 300 (R4).
@@ -126,7 +111,7 @@ test('every job but qodana runs on the shared self-hosted runners, the LAN ones 
 test('the break-glass edit (every runs-on becomes ubuntu-24.04) still passes the pins and the runner guard', () => {
   // Idempotent on purpose: after the break-glass edit itself, the files already say ubuntu-24.04 and this test must still pass.
   for (const stage of stages) {
-    const hosted = stage.text.replaceAll(SELF_HOSTED_LINES, `runs-on: ${HOSTED}`);
+    const hosted = stage.text.replaceAll(SERVER_LINES, `runs-on: ${HOSTED}`);
     const parsed: unknown = parse(hosted);
     const runners = Object.values(workflowSchema.parse(parsed).jobs).map((job) => job['runs-on']);
     expect(runners, stage.file).toEqual(Array.from({ length: stage.jobs.length }, () => HOSTED));
@@ -164,18 +149,17 @@ test('the postgres job has no service container and publishes no port by itself'
   expect(code).not.toContain('5432');
 });
 
-test('every job on the shared runners starts with the preflight and keeps tool state in the runner temp directory', () => {
-  // A job on a GitHub-hosted machine, which is thrown away after the run, needs neither: qodana starts with its own gate.
-  for (const [, job] of sharedJobs()) {
-    expect(job.steps[0]?.name).toBe('Preflight (runner capabilities)');
-    expect(job.steps[1]?.name).toBe('Keep tool state in the runner temp directory');
+test('every job starts with the preflight and keeps tool state in the runner temp directory', () => {
+  for (const [id, job] of jobs) {
+    expect(job.steps[0]?.name, id).toBe('Preflight (runner capabilities)');
+    expect(job.steps[1]?.name, id).toBe('Keep tool state in the runner temp directory');
     expect(job.steps[1]?.run).toContain('COREPACK_HOME=$RUNNER_TEMP/corepack');
     expect(job.steps[1]?.run).toContain('YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn');
   }
 });
 
-test('only the postgres, e2e, caddy and container jobs need, and check for, a Docker daemon', () => {
-  const docker = ['postgres', 'e2e', 'caddy', 'container'];
+test('only the jobs that start a container need, and check for, a Docker daemon', () => {
+  const docker = ['postgres', 'e2e', 'caddy', 'container', 'postgres-parity', 'server-soak', 'qodana'];
   for (const [id, job] of [...jobs.entries()]) {
     expect(job.steps[0]?.run?.includes('docker info')).toBe(docker.includes(id));
   }

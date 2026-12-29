@@ -65,12 +65,12 @@ test('prepare masks the URL and both forms of the password first, then checks, s
     `::add-mask::postgres://cla_ci:p%2540ssword@db.invalid:5432/postgres`,
     '::add-mask::p%2540ssword',
     '::add-mask::p@ssword',
-    'the LAN server answers: PostgreSQL 19.1',
+    'the server answers: PostgreSQL 19.1',
     `dropped the leftover database ${OLD}`,
     'sweep: 1 leftover database(s) dropped',
   ]);
   expect(err).toEqual([]);
-  expect(appended).toEqual([['/runner/summary', '### LAN PostgreSQL server\n\nPostgreSQL 19.1\n\n']]);
+  expect(appended).toEqual([['/runner/summary', '### PostgreSQL server of the CI role\n\nPostgreSQL 19.1\n\n']]);
   expect(drops(admin.statements)).toEqual([`drop database if exists "${OLD}"`]);
   expect(admin.ended()).toBe(1);
 });
@@ -79,7 +79,7 @@ test('outside Actions nothing is masked or written, and neither the URL nor the 
   const { deps, appended } = lanDeps();
   const { io, out } = collectIo();
   await prepareLan({ CI_DATABASE_URL: URL_ }, io, deps);
-  expect(out).toEqual(['the LAN server answers: PostgreSQL 19.1', 'sweep: 0 leftover database(s) dropped']);
+  expect(out).toEqual(['the server answers: PostgreSQL 19.1', 'sweep: 0 leftover database(s) dropped']);
   expect(appended).toEqual([]);
 });
 
@@ -106,7 +106,7 @@ test.each(['', 'not a url', 'https://u:topsecret@h/db', 'topsecret'])(
 );
 
 test('without the variable the message names the environment the job needs', async () => {
-  await expect(prepareLan({}, collectIo().io, lanDeps().deps)).rejects.toThrow('environment ci-postgres');
+  await expect(prepareLan({}, collectIo().io, lanDeps().deps)).rejects.toThrow('ci:postgres start-shared');
 });
 
 test.each([

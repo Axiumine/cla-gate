@@ -302,7 +302,7 @@ Items marked (planned) do not exist yet.
 ├── docker-compose.yml           the operator stack (E19-S04): postgres, a one-shot migrate and app, and caddy in the profile `tls`; `docker compose up --build`
 ├── docker-compose.dev.yml       a Docker PostgreSQL 19 (yarn db:up); not for development, which uses postgres.gio.lan (development.md)
 ├── .dockerignore                what the build context leaves out (secret-bearing files, tool state, e2e, sources of other builds)
-├── docs/ci-runners.md           CI runner policy: shared self-hosted runners, fork approval, ports, job rules
+├── docs/ci-runners.md           CI runner policy: the CI server, fork approval, ports, job rules
 ├── docs/development.md          status, setup and run, and the package.json scripts (exists or deferred)
 ├── docs/configuration.md        environment variables and what the server foundation guarantees
 ├── docs/quality-gates.md        thresholds, TypeScript setup, testing conventions, escape hatches
@@ -360,13 +360,13 @@ Items marked (planned) do not exist yet.
 ├── tests/smoke/                 the scenarios of the container smoke test (boot, compose files, hardening, roles, configured mode, failure, backup, TLS)
 ├── LICENSE                      AGPL-3.0-only
 ├── rules/                       Semgrep rules cache, created by `yarn semgrep:rules` (git-ignored, never committed)
-├── .github/workflows/release.yml  a pushed tag vX.Y.Z: version, then ci, integration and candidate, then mutation, then publish (image on ghcr.io, GitHub Release); GitHub-hosted
+├── .github/workflows/release.yml  a pushed tag vX.Y.Z: version, then ci, integration and candidate, then mutation, then publish (image on ghcr.io, GitHub Release); on the CI server
 ├── .github/workflows/ci.yml     reusable, called by release.yml: static, coverage-shard and coverage; .github/dependabot.yml
 ├── .github/workflows/integration.yml  reusable: postgres, e2e, caddy, container
-├── .github/workflows/candidate.yml    reusable: semgrep, trivy, leaks, postgres-parity, server-soak and qodana (GitHub-hosted, fails closed)
+├── .github/workflows/candidate.yml    reusable: semgrep, trivy, leaks, postgres-parity, server-soak and qodana (fails closed)
 ├── .github/workflows/mutation.yml     reusable: the mutation gate, the last check of a release, or by hand
 ├── .github/workflows/codeql.yml CodeQL code scanning (advanced setup): the matrix `analyze (<language>)` and the aggregator job `codeql`,
-│                                all GitHub-hosted
+│                                on the CI server, GitHub-hosted for a fork
 ├── .github/workflows/scorecard.yml  OpenSSF Scorecard, published to api.scorecard.dev (README badge), GitHub-hosted
 ├── .bestpractices.json                  proposed answers for the OpenSSF Best Practices form (bestpractices.dev reads it)
 ├── .code-caps-baseline.json

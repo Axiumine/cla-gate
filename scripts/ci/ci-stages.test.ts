@@ -58,12 +58,12 @@ function triggers(name: string): Record<string, unknown> {
 test.each([
   // The four called workflows start from release.yml or from a person, and from nothing else: no pull_request, no push.
   ['ci.yml', { workflow_call: null, workflow_dispatch: null }],
-  ['integration.yml', { workflow_call: { secrets: { CI_DATABASE_URL: { required: true } } }, workflow_dispatch: null }],
+  ['integration.yml', { workflow_call: null, workflow_dispatch: null }],
   // The one repository secret a called workflow reads, handed over by release.yml.
   [
     'candidate.yml',
     {
-      workflow_call: { secrets: { QODANA_TOKEN: { required: true }, CI_DATABASE_URL: { required: true } } },
+      workflow_call: { secrets: { QODANA_TOKEN: { required: true } } },
       workflow_dispatch: null,
     },
   ],
@@ -94,6 +94,13 @@ test('no workflow runs on a schedule: a check runs because a person pushed a com
     expect(Object.keys(workflow(name).on), name).not.toContain('schedule');
     expect(repoText(file(name)), name).not.toMatch(/^ *(?:- cron|tags-ignore):/m);
   }
+});
+
+test('the pull request gate runs on the CI server, or on a GitHub-hosted runner for a fork', () => {
+  const gate = z
+    .looseObject({ 'runs-on': z.string() })
+    .parse(new Map(Object.entries(workflow('pr.yml').jobs)).get('gate'));
+  expect(gate['runs-on']).toBe(expression("github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'runner4'"));
 });
 
 test('only release.yml starts on a tag, and only codeql.yml, pr-agent.yml and pr.yml on a pull request', () => {
@@ -166,21 +173,12 @@ test('no job of release.yml has a condition or can fail softly: a skipped or sof
   }
 });
 
-// An environment secret reaches a job of a called workflow only when the caller names it: without that line `postgres`,
-// `postgres-parity` and `server-soak` read an empty CI_DATABASE_URL and the release fails (v0.1.0, 2026-12-15).
-test('release.yml names QODANA_TOKEN for candidate.yml and CI_DATABASE_URL for the two files of the LAN jobs, and no job inherits secrets', () => {
-  const database = { CI_DATABASE_URL: expression('secrets.CI_DATABASE_URL') };
+// The real-server jobs start a PostgreSQL of their own (`yarn ci:postgres start-shared`), so no database secret is passed on.
+test('release.yml names QODANA_TOKEN for candidate.yml and no other secret, and no job inherits secrets', () => {
   expect(
     Object.entries(releaseJobs).flatMap(([id, job]) => (job.secrets === undefined ? [] : [[id, job.secrets]])),
-  ).toEqual([
-    ['integration', database],
-    ['candidate', { QODANA_TOKEN: expression('secrets.QODANA_TOKEN'), ...database }],
-  ]);
-  expect(repoText(file('release.yml')).match(/\bsecrets\.\w+/g)).toEqual([
-    'secrets.CI_DATABASE_URL',
-    'secrets.QODANA_TOKEN',
-    'secrets.CI_DATABASE_URL',
-  ]);
+  ).toEqual([['candidate', { QODANA_TOKEN: expression('secrets.QODANA_TOKEN') }]]);
+  expect(repoText(file('release.yml')).match(/\bsecrets\.\w+/g)).toEqual(['secrets.QODANA_TOKEN']);
   expect(repoText(file('release.yml'))).not.toMatch(/secrets: *inherit/);
 });
 

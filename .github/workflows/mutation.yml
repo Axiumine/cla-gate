@@ -6,7 +6,7 @@
 # (CONTRIBUTING.md, "Releases"). A call from release.yml runs every shard and reuses the incremental cache; the inputs below
 # are for a run by hand only. GitHub offers a manual run only for a workflow that the default branch has.
 #
-# Runners: the job runs on the shared self-hosted runner, spelled as the literal list [self-hosted, Linux, X64].
+# Runners: the job runs on the shared self-hosted runners of the CI server, spelled as the literal `runner4`.
 # docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
 #
 # Hygiene on a shared host: timeout-minutes on every job, contents: read, no secrets, persist-credentials: false, a
@@ -141,7 +141,7 @@ jobs:
     permissions:
       actions: read
       contents: read
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: runner4
     # 300 minutes, the one job that the runner guard lets run longer than the 60 minutes of every other (R4, docs/ci-runners.md).
     # Every shard repeats Stryker's initial test run of the whole server suite, serially in one process
     # (dryRunTimeoutMinutes of stryker.config.mjs: 240 minutes, the 15 338 tests of the biggest shard at the 930 ms per test
@@ -182,6 +182,8 @@ jobs:
       - name: Keep tool state in the runner temp directory
         run: |
           mkdir -p "$RUNNER_TEMP/tmp"
+          # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+          if [ -n "${GITHUB_WORKSPACE:-}" ]; then rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"; fi
           {
             echo "COREPACK_HOME=$RUNNER_TEMP/corepack"
             echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn"

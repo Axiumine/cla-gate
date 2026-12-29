@@ -6,10 +6,13 @@
 # shows; no branch requires it, because main takes direct pushes (CONTRIBUTING.md, "Repository protection").
 # scripts/codeql-gate/ci-job.test.ts pins this file.
 #
-# Why a file of its own, on GitHub-hosted runners only: the analysis uploads its results to code scanning, which needs a token
-# with security-events: write, and docs/ci-runners.md keeps every write token off the shared self-hosted runners. The runner
-# guard (`yarn ci:runners`) therefore treats a file named codeql* like release and scorecard files: literal ubuntu-24.04 on
-# every job, and security-events: write allowed here and nowhere else.
+# Why a file of its own: the analysis uploads its results to code scanning, which needs a token with security-events: write.
+# The runner guard (`yarn ci:runners`) allows that permission in the files that hold a write token (release, scorecard and
+# codeql names) and nowhere else (docs/ci-runners.md, R5).
+#
+# Runners: the CI server (runner4), except a pull request from a fork, which the expression sends to a GitHub-hosted
+# ubuntu-24.04 runner, so that the workflow as committed keeps the fork's code off the server. A fork can edit this file in its
+# pull request: the approval gate for all external contributors is the boundary (docs/ci-runners.md, Fork PR approval).
 #
 # Why pull_request and never pull_request_target: a fork's or Dependabot's pull request gets a read-only token and no secrets,
 # and code scanning still accepts the upload on the pull_request event, so the check can be required for every pull request.
@@ -53,8 +56,8 @@ jobs:
   # the default suite.
   analyze:
     name: analyze (${{ matrix.language }})
-    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}
+    # A fork's pull request runs on a GitHub-hosted runner, everything else on the CI server.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'runner4' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -64,6 +67,10 @@ jobs:
       matrix:
         language: [actions, javascript-typescript]
     steps:
+      # A git hook left in the persistent workspace by an earlier run would fail the checkout (docs/ci-runners.md).
+      - name: Remove git hooks left in the workspace
+        shell: bash
+        run: rm -rf "${GITHUB_WORKSPACE:?}/.git/hooks"
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,8 +93,8 @@ jobs:
     name: codeql
     needs: analyze
     if: ${{ always() }}
-    # Dependabot pull requests run on the CI runners outside the LAN (label dependabot-ci).
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}
+    # A fork's pull request runs on a GitHub-hosted runner, everything else on the CI server.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'runner4' }}
     timeout-minutes: 5
     steps:
       - name: Require every language to have been analysed and uploaded

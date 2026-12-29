@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { expect, test } from 'vitest';
@@ -23,7 +24,7 @@ function script(job: string, step: string): string {
 }
 
 /** A runner's temp directory, the two files the runner provides, and a stub npm that records what it was asked to do. */
-function runner() {
+function runner(extra: Readonly<Record<string, string>> = {}) {
   const temp = tempDir();
   const bin = tempDir();
   const files = { env: path.join(temp, 'github-env'), path: path.join(temp, 'github-path') };
@@ -37,6 +38,7 @@ function runner() {
     RUNNER_TEMP: temp,
     GITHUB_ENV: files.env,
     GITHUB_PATH: files.path,
+    ...extra,
   };
   const run = (text: string) =>
     spawnSync(findOnPath('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', '-c', text], { env, encoding: 'utf8' });
@@ -57,6 +59,7 @@ const JOBS = [
   ['container'],
   ['mutation'],
   ['leaks'],
+  ['qodana'],
 ];
 
 test.each(JOBS)('the %s job sends every tool directory to the runner temp directory', (job) => {
@@ -83,4 +86,17 @@ test.each(JOBS)('the %s job installs Corepack into a prefix of its own and puts 
     `corepack enable --install-directory ${prefix}/bin`,
   ]);
   expect(readText(files.path)).toBe(`${prefix}/bin\n`);
+});
+
+// The workspace of a runner of the CI server outlives a run: a hook an earlier run installed would fail the next checkout.
+test.each(JOBS)('the %s job removes the git hooks left in its workspace before the checkout', (job) => {
+  const workspace = tempDir();
+  const hooks = path.join(workspace, '.git', 'hooks');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- a directory of this test's own temp workspace
+  fs.mkdirSync(hooks, { recursive: true });
+  writeExecutable(path.join(hooks, 'post-checkout'), '#!/bin/sh\nexit 1\n');
+  const { run } = runner({ GITHUB_WORKSPACE: workspace });
+  expect(run(script(job, 'Keep tool state in the runner temp directory')).status).toBe(0);
+  expect(exists(hooks)).toBe(false);
+  expect(exists(path.join(workspace, '.git'))).toBe(true);
 });

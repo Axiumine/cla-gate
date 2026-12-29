@@ -7,11 +7,12 @@ import { sinkFor } from './env-sink.ts';
 import { reportLines } from './errors.ts';
 import type { Io } from './io.ts';
 import { prepareLan } from './lan-postgres.ts';
-import { startPostgres, stopPostgres } from './postgres-container.ts';
+import { type Started, startPostgres, stopPostgres } from './postgres-container.ts';
 import type { CliDeps } from './postgres-deps.ts';
 import { POSTGRES_OWNER } from './postgres-run.ts';
+import { CI_ROLE, shareServer } from './shared-role.ts';
 
-const USAGE = 'usage: ci-postgres <start|stop|lan>';
+const USAGE = 'usage: ci-postgres <start|start-shared|stop|lan>';
 
 /**
  * `cla-pg-<run id>-<attempt>-<random>`: unique per run and attempt, see {@link ownedName}.
@@ -20,16 +21,29 @@ export function containerName(env: Env, hex: string): string {
   return ownedName(POSTGRES_OWNER, env, hex);
 }
 
-async function start(env: Env, io: Io, deps: CliDeps): Promise<number> {
+/** A healthy container whose name is exported and whose superuser password is masked. */
+async function startContainer(env: Env, io: Io, deps: CliDeps): Promise<Started> {
   const sink = sinkFor(env, io, deps.appendFile);
   const password = deps.randomHex(24);
   const name = containerName(env, deps.randomHex(4));
   // Mask first, export the name before docker runs: a failure from here on can still be cleaned up by `stop`.
   sink.secret(password);
   sink.set('CLA_PG_CONTAINER', name);
-  const started = await startPostgres(deps, { name, password });
-  sink.set('DATABASE_URL', started.url);
-  io.out(`container ${name} is healthy on 127.0.0.1:${started.port}`);
+  return startPostgres(deps, { name, password });
+}
+
+async function start(env: Env, io: Io, deps: CliDeps): Promise<number> {
+  const started = await startContainer(env, io, deps);
+  sinkFor(env, io, deps.appendFile).set('DATABASE_URL', started.url);
+  io.out(`container ${started.name} is healthy on 127.0.0.1:${started.port}`);
+  return 0;
+}
+
+/** The stand-in of the shared server: a container with the roles that server had (shared-role.ts). */
+async function startShared(env: Env, io: Io, deps: CliDeps): Promise<number> {
+  const started = await startContainer(env, io, deps);
+  await shareServer(deps, sinkFor(env, io, deps.appendFile), started);
+  io.out(`container ${started.name} is healthy on 127.0.0.1:${started.port}, with the role ${CI_ROLE}`);
   return 0;
 }
 
@@ -50,11 +64,12 @@ async function lan(env: Env, io: Io, deps: CliDeps): Promise<number> {
 
 const COMMANDS = new Map([
   ['start', start],
+  ['start-shared', startShared],
   ['stop', stop],
   ['lan', lan],
 ]);
 
-/** Exit code: 0 ok, 1 failure, 2 usage. `start`, `stop` and `lan` are the only commands. */
+/** Exit code: 0 ok, 1 failure, 2 usage. `start`, `start-shared`, `stop` and `lan` are the only commands. */
 export async function runPostgresCli(argv: readonly string[], env: Env, io: Io, deps: CliDeps): Promise<number> {
   const [command = ''] = argv;
   const action = argv.length === 1 ? COMMANDS.get(command) : undefined;

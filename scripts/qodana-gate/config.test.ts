@@ -18,6 +18,8 @@ const qodanaYaml = z.strictObject({
   profile: z.strictObject({ name: z.string() }),
   failThreshold: z.number(),
   exclude: z.array(z.unknown()).optional(),
+  // The one setting: no memory cap for the TypeScript service of the inspections (in MB).
+  properties: z.strictObject({ '-Dtypescript.service.node.defaultMemoryLimit': z.literal('1048576') }),
 });
 const config = qodanaYaml.parse(yamlOf('qodana.yaml'));
 
