@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI: `postgres`, `postgres-parity` and `server-soak` no longer use the LAN PostgreSQL server or the secret `CI_DATABASE_URL`, which the CI server cannot reach: each starts a PostgreSQL 19 container set up with the same roles (`yarn ci:postgres start-shared`), and runs the same tests with the same rights.
 - CI: `publish` logs out of ghcr.io after the attestation, because its runner stays; `qodana` runs its container as `0:0` on a rootless Docker daemon.
 - CI: `yarn gate` installs no git hooks (`--no-auto-install`), and every job removes the hooks left in its workspace before the checkout.
+- CI: the tests that walk every tenant route have a 120 s limit: under coverage on the CI server they passed the 30 s of the `server` project.
 - CI: the full test suite runs with at most 24 Vitest workers (`VITEST_MAX_WORKERS`) on the 104-thread CI server; the test of `qodana.yaml` accepts the `properties` key added on 2026-12-22.
 - The git hooks run only fast checks: `pre-commit` no longer runs `vitest related`, `pre-push` type checks. The whole gate (`yarn gate`) runs on every pull request (`pr.yml`).
 - Dependabot pull requests run their jobs on the runners with the label `dependabot-ci`; the runner guard accepts that one routing expression.

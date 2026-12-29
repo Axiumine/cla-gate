@@ -35,6 +35,12 @@ async function tenantRoutes(world: MatrixWorld): Promise<string[]> {
  */
 const PERSON_BUDGET_WINDOW_SECONDS = 61;
 
+/**
+ * The tests below walk every tenant route of the table, so their time grows with it. Under coverage on the CI server, with
+ * other jobs running, they passed the 30 s of the `server` project (2026-12-29). The limit only tells slow from hung.
+ */
+const WHOLE_TABLE_TIMEOUT_MS = 120_000;
+
 const STATES: readonly (InactiveState | null)[] = [null, 'suspended', 'deleted', 'rejected'];
 
 test.each(STATES)(
@@ -54,20 +60,25 @@ test.each(STATES)(
       world.advance(PERSON_BUDGET_WINDOW_SECONDS);
     }
   },
+  WHOLE_TABLE_TIMEOUT_MS,
 );
 
-test('every case of the application holds for the operator', async () => {
-  const world = await operatorWorld();
-  for (const route of await tenantRoutes(world)) {
-    const c = REAL_CASES.get(route);
-    if (c === undefined) {
-      throw new Error(`tenant route ${route} has no case: add it to CROSS_TENANT_CASES`);
+test(
+  'every case of the application holds for the operator',
+  async () => {
+    const world = await operatorWorld();
+    for (const route of await tenantRoutes(world)) {
+      const c = REAL_CASES.get(route);
+      if (c === undefined) {
+        throw new Error(`tenant route ${route} has no case: add it to CROSS_TENANT_CASES`);
+      }
+      await assertOperatorCase(world, route, c);
+      world.advance(PERSON_BUDGET_WINDOW_SECONDS);
     }
-    await assertOperatorCase(world, route, c);
-    world.advance(PERSON_BUDGET_WINDOW_SECONDS);
-  }
-  expect(world.app.routeAccess.some((entry) => entry.access === 'operator')).toBe(true);
-});
+    expect(world.app.routeAccess.some((entry) => entry.access === 'operator')).toBe(true);
+  },
+  WHOLE_TABLE_TIMEOUT_MS,
+);
 
 // The start-up check refuses an operator route that names a tenant parameter (route-access.ts), so the leaky route here calls
 // its parameter something else: the check is by name, and this is the route that gets past it. The matrix finds it by what it
