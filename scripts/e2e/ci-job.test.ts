@@ -32,11 +32,11 @@ const rawJob = z
   .record(z.string(), z.unknown())
   .parse(z.object({ jobs: z.object({ e2e: z.unknown() }) }).parse(yamlOf(INTEGRATION_WORKFLOW)).jobs.e2e);
 
-test('the job is named e2e, waits for no job, runs on the shared self-hosted runners and may take 20 minutes', () => {
+test('the job is named e2e, waits for no job, runs on the CI server and may take 20 minutes', () => {
   expect(job.name).toBe('e2e');
   // `static` ran on the pull request: this stage repeats nothing of it.
   expect(job.needs).toBeUndefined();
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
+  expect(job['runs-on']).toBe('runner4');
   expect(job['timeout-minutes']).toBe(20);
 });
 
@@ -48,7 +48,7 @@ test('the job has no container, no services, no permissions of its own and no co
 
 test('the only job variable is the pinned image, and nothing in the workflow reads a secret', () => {
   expect(Object.keys(z.record(z.string(), z.unknown()).parse(job.env))).toEqual(['E2E_IMAGE']);
-  // The qodana job (E20-S08) holds a secret and runs on a GitHub-hosted machine: it is not part of this check.
+  // The qodana job (E20-S08) holds a secret: it is not part of this check.
   expect(ciTextOnSharedRunners()).not.toMatch(/\$\{\{\s*secrets\./);
 });
 

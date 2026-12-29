@@ -79,10 +79,10 @@ function quoted(file: string): string {
   return `'${file}'`;
 }
 
-test('the job is named after its shard, waits for no job, runs on the shared self-hosted runners and may take five hours', () => {
+test('the job is named after its shard, waits for no job, runs on the CI server and may take five hours', () => {
   expect(job.name).toBe(`mutation (${SHARD})`);
   expect(job.needs).toBeUndefined();
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
+  expect(job['runs-on']).toBe('runner4');
   // 300 is the cap the runner guard (rule R4, scripts/ci/lib/runner-rules.ts) gives this job and no other: the initial test
   // run of a shard is up to 240 minutes (stryker.config.mjs, which has the arithmetic and the measurements of the nightly run
   // of 2026-11-23: 15 338 tests at 930 ms each on the slowest shared runner), and the mutants need up to 50 more. The budget
@@ -163,7 +163,7 @@ test('the job holds no secret of its own, sets no job-level environment and cann
   expect(job.env).toBeUndefined();
   expect(job.steps.filter((each) => each['continue-on-error'] !== undefined)).toEqual([]);
   expect(ciText).toMatch(/^permissions:\n {2}contents: read\n/m);
-  // The qodana job (E20-S08) holds a secret and runs on a GitHub-hosted machine: it is not part of this check.
+  // The qodana job (E20-S08) holds a secret: it is not part of this check.
   expect(ciTextOnSharedRunners()).not.toMatch(/\$\{\{\s*secrets\./);
 });
 

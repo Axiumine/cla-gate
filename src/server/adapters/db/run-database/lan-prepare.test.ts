@@ -3,6 +3,7 @@
 import { type Kysely, sql } from 'kysely';
 import { expect, onTestFinished, test } from 'vitest';
 import { prepareLan } from '../../../../../scripts/ci/lib/lan-postgres.ts';
+import { roleStatements } from '../../../../../scripts/ci/lib/shared-role.ts';
 import { collectIo } from '../../../../../scripts/ci/lib/test-support.ts';
 import type { Database } from '../schema.ts';
 import { freshPgliteDatabase } from '../snapshot/test-support.ts';
@@ -41,7 +42,7 @@ test('a runtime role that cannot log in is accepted, and the clock and the list 
   const { done, out } = prepare(await serverWith(['create role cla_app nologin']));
   await expect(done).resolves.toBeUndefined();
   expect(out).toEqual([
-    expect.stringMatching(/^the LAN server answers: PostgreSQL 19\./),
+    expect.stringMatching(/^the server answers: PostgreSQL 19\./),
     'sweep: 0 leftover database(s) dropped',
   ]);
 });
@@ -67,6 +68,18 @@ test.each([
   const { done, out } = prepare(await serverWith(['create role cla_app nologin', ...grants]));
   await expect(done).rejects.toThrow('the CI role inherits cla_app');
   expect(out).toEqual([]);
+});
+
+// The container that stands in for the shared server gets these statements (`yarn ci:postgres start-shared`).
+test('the roles that start-shared makes pass the checks of the shared server', async () => {
+  const db = await freshPgliteDatabase();
+  onTestFinished(async () => {
+    await db.destroy();
+  });
+  for (const statement of [...roleStatements('0a1b'), 'set role cla_ci']) {
+    await sql.raw(statement).execute(db);
+  }
+  await expect(prepare(db).done).resolves.toBeUndefined();
 });
 
 test('a CI role that may switch into the runtime role without inheriting it is accepted', async () => {

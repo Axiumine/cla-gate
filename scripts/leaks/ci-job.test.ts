@@ -36,10 +36,10 @@ const workflow = z
   })
   .parse(yamlOf(CANDIDATE_WORKFLOW));
 
-test('the job is named leaks, waits for no job, runs on the shared self-hosted runners and may take an hour (E18-S12: four screen scenarios of about 5 to 10 minutes each)', () => {
+test('the job is named leaks, waits for no job, runs on the CI server and may take an hour (E18-S12: four screen scenarios of about 5 to 10 minutes each)', () => {
   expect(job.name).toBe('leaks');
   expect(job.needs).toBeUndefined();
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
+  expect(job['runs-on']).toBe('runner4');
   expect(job['timeout-minutes']).toBe(60);
 });
 
@@ -52,7 +52,7 @@ test('the job has no container, no services, no permissions of its own, no envir
   expect(Object.keys(workflow.jobs.leaks).sort(compareNames)).toEqual(['name', 'runs-on', 'steps', 'timeout-minutes']);
   expect(job.steps.filter((each) => each['continue-on-error'] !== undefined)).toEqual([]);
   expect(JSON.stringify(job)).not.toMatch(/docker|secrets\./);
-  // The qodana job (E20-S08) holds a secret and runs on a GitHub-hosted machine: it is not part of this check.
+  // The qodana job (E20-S08) holds a secret: it is not part of this check.
   expect(ciTextOnSharedRunners()).not.toMatch(/\$\{\{\s*secrets\./);
 });
 

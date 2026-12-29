@@ -7,7 +7,7 @@ import { isMapping } from './guard-types.ts';
 import { expression } from './test-support.ts';
 import { checkWorkflow, formatViolation } from './workflow-guard.ts';
 
-const SELF = '[self-hosted, Linux, X64]';
+const SERVER = 'runner4';
 const CI = '.github/workflows/ci.yml';
 const RELEASE = '.github/workflows/release.yml';
 const CODEQL = '.github/workflows/codeql.yml';
@@ -16,7 +16,7 @@ const CODEQL = '.github/workflows/codeql.yml';
 function workflow(parts: { on?: string; permissions?: string; job?: string; id?: string } = {}): string {
   const on = parts.on ?? 'on: pull_request';
   const permissions = parts.permissions ?? 'permissions:\n  contents: read';
-  const job = parts.job ?? `    runs-on: ${SELF}\n    timeout-minutes: 15`;
+  const job = parts.job ?? `    runs-on: ${SERVER}\n    timeout-minutes: 15`;
   return `${on}\n${permissions}\njobs:\n  ${parts.id ?? 'build'}:\n${job}\n`;
 }
 
@@ -26,28 +26,28 @@ function lines(file: string, text: string): string[] {
   return checkWorkflow(file, parsed).map(formatViolation);
 }
 
-const R1_MESSAGE = 'runs-on must be the literal ubuntu-24.04 or the literal list [self-hosted, Linux, X64]';
+const R1_MESSAGE = 'runs-on must be the literal ubuntu-24.04 or the literal runner4';
 
 test.each([
   ['ubuntu-24.04', '    runs-on: ubuntu-24.04'],
   ['a double-quoted ubuntu-24.04', '    runs-on: "ubuntu-24.04"'],
   ['a single-quoted ubuntu-24.04', "    runs-on: 'ubuntu-24.04'"],
-  ['the flow list', `    runs-on: ${SELF}`],
-  ['the block list', '    runs-on:\n      - self-hosted\n      - Linux\n      - X64'],
-  ['the quoted flow list', '    runs-on: ["self-hosted", \'Linux\', "X64"]'],
-  ['an anchored list', `    runs-on: &runner ${SELF}`],
+  ['the CI server', `    runs-on: ${SERVER}`],
+  ['a double-quoted runner4', '    runs-on: "runner4"'],
+  ['a single-quoted runner4', "    runs-on: 'runner4'"],
+  ['an anchored label', `    runs-on: &runner ${SERVER}`],
 ])('R1 accepts %s', (_what, runsOn) => {
   expect(lines(CI, workflow({ job: `${runsOn}\n    timeout-minutes: 5` }))).toEqual([]);
 });
 
-test('R1 accepts an alias of an anchored list and an alias of a whole job', () => {
+test('R1 accepts an alias of an anchored label and an alias of a whole job', () => {
   const text = [
     'on: pull_request',
     'permissions:',
     '  contents: read',
     'jobs:',
     '  first: &first',
-    `    runs-on: &runner ${SELF}`,
+    `    runs-on: &runner ${SERVER}`,
     '    timeout-minutes: 5',
     '  second:',
     '    runs-on: *runner',
@@ -68,6 +68,8 @@ test.each([
     `"${expression("github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'self-host").slice(0, -3)}...`,
   ],
   ['self-hosted alone', '    runs-on: self-hosted', '"self-hosted"'],
+  ['the server in a list', '    runs-on: [runner4]', '["runner4"]'],
+  ['another server', '    runs-on: runner3', '"runner3"'],
   ['lower-case labels', '    runs-on: [self-hosted, linux, x64]', '["self-hosted","linux","x64"]'],
   ['a shorter list', '    runs-on: [self-hosted, Linux]', '["self-hosted","Linux"]'],
   ['a longer list', '    runs-on: [self-hosted, Linux, X64, gpu, big]', '["self-hosted","Linux","X64","gpu","big"]'],
@@ -94,41 +96,31 @@ test.each([
 
 test.each([
   ['ubuntu-24.04', 'ubuntu-24.04', []],
-  ['the self-hosted list', SELF, ['R2']],
+  ['the CI server', SERVER, ['R2']],
   ['ubuntu-latest', 'ubuntu-latest', ['R2']],
   ['an expression', expression('matrix.os'), ['R2']],
-])('R2 in release, scorecard and CodeQL files: %s gives %j', (_what, runner, rules) => {
+])('R2 in Scorecard files: %s gives %j', (_what, runner, rules) => {
   const text = workflow({ job: `    runs-on: ${runner}\n    timeout-minutes: 5` });
   for (const file of [
-    RELEASE,
-    '.github/workflows/release.yaml',
     '.github/workflows/scorecard.yml',
     '.github/workflows/scorecard.yaml',
-    '.github/workflows/Release.YML',
-    CODEQL,
-    '.github/workflows/codeql.yaml',
-    '.github/workflows/CodeQL.YML',
+    '.github/workflows/scorecards.yml',
+    '.github/workflows/Scorecard-Weekly.YML',
   ]) {
     expect(lines(file, text).map((line) => /: (R\d) /.exec(line)?.[1])).toEqual(rules);
   }
 });
 
 test.each([
+  ['ci.yml'],
+  ['deploy.yml'],
+  ['relay.yaml'],
+  ['release.yml'],
   ['release-please.yml'],
-  ['release-notes.yml'],
-  ['prerelease.yml'],
-  ['publish-release.yaml'],
-  ['scorecards.yml'],
-  ['Scorecard-Weekly.YML'],
+  ['Release.YML'],
   ['codeql-analysis.yml'],
-  ['advanced-CodeQL.YAML'],
-])('R2 also applies when release, scorecard or codeql is only part of the name: %s', (name) => {
-  const text = workflow({ job: `    runs-on: ${SELF}\n    timeout-minutes: 5` });
-  expect(lines(`.github/workflows/${name}`, text).map((line) => /: (R\d) /.exec(line)?.[1])).toEqual(['R2']);
-});
-
-test.each([['ci.yml'], ['deploy.yml'], ['relay.yaml']])('R2 leaves %s alone', (name) => {
-  const text = workflow({ job: `    runs-on: ${SELF}\n    timeout-minutes: 5` });
+])('R2 leaves %s alone: it takes the CI server', (name) => {
+  const text = workflow({ job: `    runs-on: ${SERVER}\n    timeout-minutes: 5` });
   expect(lines(`.github/workflows/${name}`, text)).toEqual([]);
 });
 
@@ -190,7 +182,7 @@ test.each([['1'], ['15'], ['0.5'], ['60']])('R4 accepts timeout-minutes: %s', (m
 // by file and job, so nothing else gets it.
 const LONG = '.github/workflows/mutation.yml';
 const OTHER = '.github/workflows/other.yml';
-const timeout = (minutes: string) => `    runs-on: ${SELF}\n    timeout-minutes: ${minutes}`;
+const timeout = (minutes: string) => `    runs-on: ${SERVER}\n    timeout-minutes: ${minutes}`;
 const tooLong = (file: string, id: string, cap: number, found: string) =>
   `${file}: job "${id}": R4 timeout-minutes must be a positive number of at most ${cap}, found ${found}`;
 
@@ -358,7 +350,7 @@ test.each([
   ['both', '    container: node:24\n    services:\n      db:\n        image: postgres:19', ['container', 'services']],
   ['an empty value', '    services:', ['services']],
 ])('R7 rejects a job with %s, on any runner', (_what, extra, keys) => {
-  for (const runner of ['ubuntu-24.04', SELF]) {
+  for (const runner of ['ubuntu-24.04', SERVER]) {
     const job = `    runs-on: ${runner}\n    timeout-minutes: 5\n${extra}`;
     expect(lines(CI, workflow({ job }))).toEqual(
       keys.map((key) => `${CI}: job "build": R7 job-level ${key} ${R7_TAIL}`),
@@ -371,31 +363,38 @@ test('R7 does not look at steps', () => {
   expect(lines(CI, workflow({ job: steps }))).toEqual([]);
 });
 
-const ROUTING = expression(
-  "github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04'",
-);
+const ROUTING = expression("github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'runner4'");
 const routedJob = (runsOn: string) => workflow({ job: `    runs-on: "${runsOn}"\n    timeout-minutes: 5` });
 
-test.each(['.github/workflows/pr.yml', '.github/workflows/pr-agent.yml', CODEQL])(
-  'the Dependabot routing expression is accepted in %s',
+test.each(['.github/workflows/pr.yml', CODEQL])('the fork routing expression is accepted in %s', (file) => {
+  expect(lines(file, routedJob(ROUTING))).toEqual([]);
+});
+
+// A job of these files runs the code of a pull request: naming the server directly would send a fork's code there.
+test.each(['.github/workflows/pr.yml', CODEQL])(
+  '%s may not name the CI server directly, only hosted or routed',
   (file) => {
-    expect(lines(file, routedJob(ROUTING))).toEqual([]);
+    expect(lines(file, routedJob(SERVER))).toEqual([
+      `${file}: job "build": R1 runs-on must be the literal ubuntu-24.04 or the fork routing expression, found "runner4"`,
+    ]);
+    expect(lines(file, routedJob('ubuntu-24.04'))).toEqual([]);
   },
 );
 
 test.each([
   [CI, 'R1'],
-  [RELEASE, 'R2'],
+  [RELEASE, 'R1'],
+  ['.github/workflows/pr-agent.yml', 'R1'],
   ['.github/workflows/scorecard.yml', 'R2'],
-  ['.github/workflows/codeql-analysis.yml', 'R2'],
+  ['.github/workflows/codeql-analysis.yml', 'R1'],
   ['.github/workflows/other.yml', 'R1'],
-])('the Dependabot routing expression is refused in %s', (file, rule) => {
+])('the fork routing expression is refused in %s', (file, rule) => {
   expect(lines(file, routedJob(ROUTING))).toEqual([expect.stringContaining(`${rule} runs-on must be`)]);
 });
 
 test.each([
-  ['another label', ROUTING.replace('dependabot-ci', 'cla-ci')],
-  ['another test', ROUTING.replace("== 'dependabot[bot]'", "!= 'dependabot[bot]'")],
+  ['another label', ROUTING.replace('runner4', 'runner3')],
+  ['another test', ROUTING.replace('head.repo.fork &&', '!github.event.pull_request.head.repo.fork &&')],
   ['another fallback', ROUTING.replace('ubuntu-24.04', 'ubuntu-latest')],
 ])('a routing expression with %s is refused', (_what, runsOn) => {
   expect(lines('.github/workflows/pr.yml', routedJob(runsOn))).toEqual([expect.stringContaining('R1 runs-on must be')]);
@@ -448,26 +447,4 @@ test.each([
   ['a write in pr-agent.yml', PR_AGENT_FILE, 'permissions:\n  issues: write'],
 ])('the top-level permissions exemption does not cover %s', (_what, file, permissions) => {
   expect(lines(file, workflow({ permissions }))).not.toEqual([]);
-});
-
-const LAN = '[self-hosted, Linux, X64, lan]';
-const LAN_PLACES = [
-  ['.github/workflows/integration.yml', 'postgres'],
-  ['.github/workflows/candidate.yml', 'postgres-parity'],
-  ['.github/workflows/candidate.yml', 'server-soak'],
-] as const;
-const onRunner = (id: string, runsOn: string) =>
-  workflow({ id, job: `    runs-on: ${runsOn}\n    timeout-minutes: 30` });
-
-test.each(LAN_PLACES)('%s job %s asks for a runner with `lan` (or the break-glass ubuntu-24.04)', (file, id) => {
-  expect(lines(file, onRunner(id, LAN))).toEqual([]);
-  expect(lines(file, onRunner(id, 'ubuntu-24.04'))).toEqual([]);
-  expect(lines(file, onRunner(id, SELF))).toEqual([expect.stringContaining(`R1 runs-on must be`)]);
-});
-
-test.each([
-  ['another job of the same file', '.github/workflows/candidate.yml', 'semgrep'],
-  ['the same job name in another file', CI, 'postgres'],
-])('the `lan` list is refused for %s', (_what, file, id) => {
-  expect(lines(file, onRunner(id, LAN))).toEqual([expect.stringContaining('R1 runs-on must be')]);
 });

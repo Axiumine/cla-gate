@@ -14,29 +14,41 @@ export { type Violation, WorkflowError };
 // exists.
 
 /**
- * The files whose jobs hold a write token (release, scorecard, and the code scanning upload of codeql.yml): they run on
- * GitHub-hosted runners only (R2), and only they may ask for `security-events: write` or `id-token: write` (R5).
- * Case-insensitive and anywhere in the name on purpose: `Release.YML`, `release-please.yml`, `scorecards.yml` and
- * `codeql-analysis.yml` must not dodge the stricter rules. The cost is a false positive for a harmless `release-notes.yml`,
- * which can be renamed.
+ * Scorecard's API accepts a published result from a GitHub-hosted runner only, so its files stay there (R2). Case-insensitive
+ * and anywhere in the name on purpose: `scorecards.yml` and `Scorecard-Weekly.YML` must not dodge the rule.
  */
-const HOSTED_ONLY_FILE = /release|scorecard|codeql/i;
+const HOSTED_ONLY_FILE = /scorecard/i;
+/**
+ * The files whose jobs hold a write token (the release, Scorecard, and the code scanning upload of codeql.yml): only they may
+ * ask for `security-events: write` or `id-token: write` (R5). `Release.YML`, `release-please.yml` and `codeql-analysis.yml`
+ * count too. The cost is a false positive for a harmless `release-notes.yml`, which gets an allowance it does not use.
+ */
+const WRITE_TOKEN_FILE = /release|scorecard|codeql/i;
 
-function checkJob(file: string, id: string, job: unknown, hostedOnly: boolean): Violation[] {
+function checkJob(file: string, id: string, job: unknown): Violation[] {
   if (!isMapping(job)) {
     throw new WorkflowError(`${file}: job ${printable(id)} is not a mapping`);
   }
   if ('uses' in job) {
     // A calling job: only the workflow it names (R6) and the permissions it hands down (R5) are its own; the rest is judged in
     // the called file.
-    return [...checkCalledWorkflow(file, id, job['uses']), ...checkPermissions(file, id, job, hostedOnly)];
+    return [...checkCalledWorkflow(file, id, job['uses']), ...checkPermissions(file, id, job, mayWrite(file))];
   }
   return [
-    ...checkRunsOn(file, id, job['runs-on'], hostedOnly),
+    ...checkRunsOn(file, id, job['runs-on'], named(HOSTED_ONLY_FILE, file)),
     ...checkTimeout(file, id, job['timeout-minutes']),
     ...checkContainers(file, id, job),
-    ...checkPermissions(file, id, job, hostedOnly),
+    ...checkPermissions(file, id, job, mayWrite(file)),
   ];
+}
+
+function named(pattern: RegExp, file: string): boolean {
+  // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos -- linear alternation on a file name from our own directory listing, not request data
+  return pattern.test(path.basename(file));
+}
+
+function mayWrite(file: string): boolean {
+  return named(WRITE_TOKEN_FILE, file);
 }
 
 /** Judges one parsed workflow (`file` is the repository-relative path, only used for the report and for R2 and R5). */
@@ -44,12 +56,10 @@ export function checkWorkflow(file: string, workflow: unknown): Violation[] {
   if (!isMapping(workflow) || !('on' in workflow) || !isMapping(workflow['jobs'])) {
     throw new WorkflowError(`${printable(file)}: not a workflow (a mapping with "on" and "jobs" is required)`);
   }
-  // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos -- linear alternation on a file name from our own directory listing, not request data
-  const hostedOnly = HOSTED_ONLY_FILE.test(path.basename(file));
   return [
     ...checkTriggers(file, workflow['on']),
-    ...checkPermissions(file, null, workflow, hostedOnly),
-    ...Object.entries(workflow['jobs']).flatMap(([id, job]) => checkJob(file, id, job, hostedOnly)),
+    ...checkPermissions(file, null, workflow, mayWrite(file)),
+    ...Object.entries(workflow['jobs']).flatMap(([id, job]) => checkJob(file, id, job)),
   ];
 }
 

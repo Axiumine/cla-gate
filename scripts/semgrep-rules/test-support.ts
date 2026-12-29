@@ -75,25 +75,11 @@ export function withoutQodanaJob(workflow: string): string {
 }
 
 /**
- * The one secret that reaches the shared runners: the URL of the CI role on the LAN server, in the env of two steps of
- * `postgres`, of `postgres-parity` and of `server-soak` (docs/ci-runners.md, The LAN PostgreSQL server).
- * scripts/ci/ci-postgres-job.test.ts pins exactly where it is.
- */
-const LAN_SECRET_LINE = /\n {10}(?:CI_)?DATABASE_URL: \$\{\{ secrets\.CI_DATABASE_URL }}(?=\n|$)/g;
-const LAN_JOB = /\n {2}(?:postgres|postgres-parity|server-soak):\n[\s\S]*?(?=\n {2}[\w-]+:\n|$)/g;
-
-/** `workflow` without the lines that hand the LAN secret to a step, in the jobs that may hold it and nowhere else. */
-export function withoutLanSecret(workflow: string): string {
-  return workflow.replace(LAN_JOB, (job) => job.replace(LAN_SECRET_LINE, ''));
-}
-
-/**
- * The text of the CI workflows without the `qodana` job (E20-S08), which holds a secret and runs on a GitHub-hosted
- * machine, and without the two lines of the LAN secret. What is left is everything that runs on the shared self-hosted
- * runners, where no other secret may appear.
+ * The text of the CI workflows without the `qodana` job (E20-S08), which holds a secret. What is left is every other job of
+ * those files, on the shared runners of the CI server, where no secret may appear.
  */
 export function ciTextOnSharedRunners(): string {
-  return CI_WORKFLOWS.map((file) => withoutLanSecret(withoutQodanaJob(repoText(file)))).join('\n');
+  return CI_WORKFLOWS.map((file) => withoutQodanaJob(repoText(file))).join('\n');
 }
 
 /**
@@ -142,7 +128,7 @@ const jobSchema = z.object({
   name: z.string(),
   needs: z.unknown().optional(),
   if: z.unknown().optional(),
-  // The shared self-hosted list, or the one literal ubuntu-24.04 of the qodana job (E20-S08).
+  // The literal label of the CI server, or a literal hosted runner.
   'runs-on': z.union([z.string(), z.array(z.string())]),
   'timeout-minutes': z.number(),
   'continue-on-error': z.unknown().optional(),

@@ -6,8 +6,9 @@
 # coverage. The git hooks run only the fast checks, so this is where the rest runs before a merge. release.yml repeats it,
 # and adds the slow checks, for a release tag.
 #
-# Runners: a Dependabot pull request goes to the CI host outside the maintainer's LAN (label dependabot-ci), every other one
-# to a GitHub-hosted runner: no pull request starts a job on the shared self-hosted runners (docs/ci-runners.md).
+# Runners: a pull request from a fork goes to a GitHub-hosted runner, so that the workflow as committed keeps the fork's code
+# off the maintainer's CI server; every other one, Dependabot's included, runs on the server (label runner4). The approval
+# gate for all external contributors is the boundary (docs/ci-runners.md, Fork PR approval).
 # No secrets, no pull_request_target, and no untrusted input is interpolated into a `run:` block.
 name: PR
 
@@ -29,7 +30,7 @@ env:
 jobs:
   gate:
     name: gate
-    runs-on: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot-ci' || 'ubuntu-24.04' }}
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || 'runner4' }}
     timeout-minutes: 45
     steps:
       - name: Preflight (runner capabilities)

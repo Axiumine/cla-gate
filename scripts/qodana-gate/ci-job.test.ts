@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Giovanni Manzoni
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { expression } from '../ci/lib/test-support.ts';
+import { expression, findOnPath, readText, writeExecutable } from '../ci/lib/test-support.ts';
 import { checkWorkflow } from '../ci/lib/workflow-guard.ts';
+import { tempDir } from '../code-caps/test-support.ts';
 import { compareNames } from '../code-caps/types.ts';
 import {
   CANDIDATE_WORKFLOW,
@@ -12,7 +15,6 @@ import {
   ciJobs,
   ciTextOnSharedRunners,
   repoText,
-  withoutLanSecret,
   withoutQodanaJob,
 } from '../semgrep-rules/test-support.ts';
 import { yamlOf } from '../trivy-gate/test-support.ts';
@@ -31,6 +33,7 @@ const GATE = 'Require QODANA_TOKEN (fail closed)';
 const SCAN = 'Qodana scan';
 const UPLOAD = 'Upload the Qodana findings (SARIF)';
 const UPLOAD_CONDITION = expression("always() && steps.scan.outcome != 'skipped'");
+const PICK_USER = 'Pick the Qodana container user';
 
 function step(name: string) {
   const found = job.steps.find((candidate) => candidate.name === name);
@@ -48,10 +51,10 @@ const workflow = z
   .parse(yamlOf(CANDIDATE_WORKFLOW));
 const linter = z.object({ linter: z.string() }).parse(yamlOf('qodana.yaml')).linter;
 
-test('the job is named qodana, waits for no job, runs on GitHub-hosted ubuntu-24.04 and has a timeout', () => {
+test('the job is named qodana, waits for no job, runs on the CI server and has a timeout', () => {
   expect(job.name).toBe('qodana');
   expect(job.needs).toBeUndefined();
-  expect(job['runs-on']).toBe('ubuntu-24.04');
+  expect(job['runs-on']).toBe('runner4');
   expect(job['timeout-minutes']).toBe(30);
 });
 
@@ -74,28 +77,28 @@ test('the job has no container, no services and no environment, so rule R7 is me
   ]);
 });
 
-test('the runner guard accepts candidate.yml, whose one GitHub-hosted job is qodana', () => {
+test('the runner guard accepts candidate.yml, and no job of it runs on a GitHub-hosted runner', () => {
   expect(checkWorkflow(CANDIDATE_WORKFLOW, yamlOf(CANDIDATE_WORKFLOW))).toEqual([]);
   const hosted = Object.entries(workflow.jobs).filter(([, each]) => each['runs-on'] === 'ubuntu-24.04');
-  expect(hosted.map(([id]) => id)).toEqual(['qodana']);
+  expect(hosted).toEqual([]);
 });
 
 test('only a release or a run by hand runs Qodana: no pull request, and so no fork, ever reaches the job or its secret', () => {
   expect(ciJobs().filter(([id]) => id === 'qodana')).toHaveLength(1);
   expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['workflow_call', 'workflow_dispatch']);
-  // CI_DATABASE_URL is for `postgres-parity` and `server-soak` (scripts/ci/ci-stages.test.ts), never for this job.
-  expect(workflow.on['workflow_call']).toEqual({
-    secrets: { QODANA_TOKEN: { required: true }, CI_DATABASE_URL: { required: true } },
-  });
+  expect(workflow.on['workflow_call']).toEqual({ secrets: { QODANA_TOKEN: { required: true } } });
 });
 
-test('the steps are the token gate, the standard setup, the scan and the SARIF upload, in that order', () => {
+test('the steps are the preflight, the token gate, the standard setup, the scan and the SARIF upload, in that order', () => {
   expect(job.steps.map((each) => each.name)).toEqual([
+    'Preflight (runner capabilities)',
+    'Keep tool state in the runner temp directory',
     GATE,
     'Check out the repository',
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Install dependencies',
+    PICK_USER,
     SCAN,
     UPLOAD,
   ]);
@@ -104,8 +107,9 @@ test('the steps are the token gate, the standard setup, the scan and the SARIF u
   expect(step('Check out the repository').with).toMatchObject({ 'persist-credentials': false, clean: true });
 });
 
-test('fail closed and nothing conditional: the gate comes first, only the SARIF upload has an `if`, and nothing fails softly', () => {
-  expect(job.steps[0]?.name).toBe(GATE);
+test('fail closed and nothing conditional: the gate comes before the checkout, only the SARIF upload has an `if`, and nothing fails softly', () => {
+  // Only the preflight and the tool state of the shared runners come before the gate: neither runs a file of the repository.
+  expect(job.steps[2]?.name).toBe(GATE);
   for (const each of job.steps) {
     // The SARIF upload also runs after a failed scan, which is when the findings are wanted, and never when the scan
     // did not run (the gate failed, or an earlier step did). Every other step runs only after the ones before it succeeded.
@@ -155,7 +159,9 @@ test('the scan runs the Qodana action for the whole project: no pull request mod
 
 test('the linter image is the tag of qodana.yaml and also pinned by digest in the workflow', () => {
   const args = String(step(SCAN).with?.['args']);
-  expect(args).toMatch(/^--linter jetbrains\/qodana-js:2026\.\d+@sha256:[0-9a-f]{64}$/);
+  expect(args).toMatch(
+    /^--linter jetbrains\/qodana-js:2026\.\d+@sha256:[0-9a-f]{64} \$\{\{ steps\.qodana-user\.outputs\.args }}$/,
+  );
   expect(args.startsWith(`--linter ${linter}@sha256:`)).toBe(true);
 });
 
@@ -164,9 +170,9 @@ test('Qodana gets no coverage report: no stage uploads one and nothing is downlo
   expect(CI_WORKFLOWS.filter((file) => /coverage-lcov|code-coverage|lcov\.info/.test(repoText(file)))).toEqual([]);
 });
 
-test('QODANA_TOKEN is read in two places only, the gate and the scan, and besides the LAN database URL no other secret is used', () => {
+test('QODANA_TOKEN is read in two places only, the gate and the scan, and no other secret is used', () => {
   const uses = CI_WORKFLOWS.flatMap((file) =>
-    [...withoutLanSecret(repoText(file)).matchAll(/\$\{\{ secrets\.(\w+)/g)].map((match) => match[1]),
+    [...repoText(file).matchAll(/\$\{\{ secrets\.(\w+)/g)].map((match) => match[1]),
   );
   expect(uses).toEqual(['QODANA_TOKEN', 'QODANA_TOKEN']);
   expect(step(GATE).env).toEqual({ HAS_TOKEN: expression("secrets.QODANA_TOKEN != ''") });
@@ -174,7 +180,7 @@ test('QODANA_TOKEN is read in two places only, the gate and the scan, and beside
   expect(job.steps.filter((each) => each.env !== undefined).map((each) => each.name)).toEqual([GATE, SCAN]);
 });
 
-test('the jobs on the shared runners see no secret but the LAN database URL: the CI workflows without it and the qodana job have none', () => {
+test('every other job of the CI workflows sees no secret: the workflows without the qodana job name none', () => {
   const shared = ciTextOnSharedRunners();
   expect(shared).not.toMatch(/\$\{\{\s*secrets\./);
   expect(shared).not.toContain('\n  qodana:\n');
@@ -204,14 +210,15 @@ test('the helper that cuts the job out stops at the next job, or at the end of t
   expect(withoutQodanaJob('jobs:\n  a:\n    x: 1\n')).toBe('jobs:\n  a:\n    x: 1\n');
 });
 
-test('the workflow comment records why the job is GitHub-hosted, and that it is a check of every release that fails closed', () => {
+test('the workflow comment records where the job runs, and that it is a check of every release that fails closed', () => {
   const header = ciText.slice(0, ciText.indexOf('\nname: Candidate'));
   expect(header).toContain('`qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN)');
+  expect(header).toContain('literal `runner4`');
   expect(header).toContain('release.yml calls this file');
   const comment = ciText.slice(ciText.lastIndexOf('# E20-S08: Qodana'), ciText.indexOf('\n  qodana:\n'));
   expect(comment).toContain('a check of every release that fails closed');
   expect(comment).toContain('which release.yml hands to this file');
-  expect(comment).toContain('It runs on a GitHub-hosted runner');
+  expect(comment).toContain('It runs on the CI server, which holds the secret for this job');
   expect(comment).toContain('a skipped job counts as a pass, which would make the gate fake');
   expect(comment).toContain('has no `needs` and no `if`');
   // The old wording said the opposite: an optional check that a missing token skips and leaves green.
@@ -232,4 +239,32 @@ test('qodana.yaml says the same: a check of every release that fails closed, nev
   expect(text).toContain('Qodana is a check of every release that fails closed');
   expect(text).toContain('never skipped');
   expect(text).not.toMatch(/optional|never a required check|skips itself/);
+});
+
+/** Runs the step that picks the container user in bash with a stub `docker`, and returns its exit code and its output. */
+function pickUser(securityOptions: string, code = 0) {
+  const bin = tempDir();
+  const output = path.join(bin, 'output');
+  writeExecutable(path.join(bin, 'docker'), `#!/bin/sh\nprintf '%s\\n' '${securityOptions}'\nexit ${code}\n`);
+  writeExecutable(output, '');
+  const result = spawnSync(
+    findOnPath('bash'),
+    ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step(PICK_USER).run ?? ''],
+    {
+      cwd: bin,
+      env: { PATH: `${bin}:/usr/bin:/bin`, GITHUB_OUTPUT: output },
+      encoding: 'utf8',
+    },
+  );
+  return { code: result.status, output: readText(output) };
+}
+
+// A rootless daemon maps the container's root to the runner user, the only uid that can write the mounted results folder.
+test('the scan runs as 0:0 on a rootless daemon, and as the default user on a rootful one', () => {
+  expect(pickUser('[name=seccomp,profile=builtin name=rootless]')).toEqual({ code: 0, output: 'args=--user 0:0\n' });
+  expect(pickUser('[name=apparmor name=seccomp,profile=builtin]')).toEqual({ code: 0, output: '' });
+});
+
+test('a daemon that cannot be asked fails the step instead of picking a user', () => {
+  expect(pickUser('', 1).code).not.toBe(0);
 });

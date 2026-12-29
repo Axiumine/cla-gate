@@ -24,9 +24,9 @@ function indexOfRun(run: string): number {
   return runs.indexOf(run);
 }
 
-test('the job is named container, runs on the shared self-hosted runners and may take 15 minutes', () => {
+test('the job is named container, runs on the CI server and may take 15 minutes', () => {
   expect(job.name).toBe('container');
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
+  expect(job['runs-on']).toBe('runner4');
   expect(job['timeout-minutes']).toBe(15);
 });
 

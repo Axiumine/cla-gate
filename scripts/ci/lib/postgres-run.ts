@@ -47,6 +47,6 @@ export function runArguments(name: string, port: number, image: string): string[
   ];
 }
 
-export function databaseUrl(password: string, port: number): string {
-  return `postgres://postgres:${password}@${LOOPBACK}:${port}/postgres`;
+export function databaseUrl(password: string, port: number, user = 'postgres'): string {
+  return `postgres://${user}:${password}@${LOOPBACK}:${port}/postgres`;
 }

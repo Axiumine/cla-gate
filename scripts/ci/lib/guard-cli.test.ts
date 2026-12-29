@@ -13,7 +13,7 @@ function workflow(runsOn: string, extra = ''): string {
   return `on: pull_request\npermissions:\n  contents: read\njobs:\n  build:\n    runs-on: ${runsOn}\n    timeout-minutes: 5\n${extra}`;
 }
 
-const GOOD = workflow('[self-hosted, Linux, X64]');
+const GOOD = workflow('runner4');
 const BAD = workflow('ubuntu-latest');
 
 /** Runs the guard over a temp repository holding `files` (paths relative to the repository). */
@@ -35,16 +35,13 @@ function aliasBomb(): string {
   return ['a: &a [x,x,x,x,x,x,x,x,x]', ...levels].join('\n');
 }
 
-test('workflows in .yml and .yaml, flow or block lists, quoted scalars and anchors all pass', () => {
+test('workflows in .yml and .yaml, folded and quoted scalars and anchors all pass', () => {
   const result = guard({
     [`${DIR}/ci.yml`]: GOOD,
-    [`${DIR}/block.yaml`]: workflow('\n      - self-hosted\n      - Linux\n      - X64'),
-    [`${DIR}/quoted.yml`]: workflow('["self-hosted", \'Linux\', "X64"]'),
+    [`${DIR}/folded.yaml`]: workflow('>-\n      runner4'),
+    [`${DIR}/quoted.yml`]: workflow('"runner4"'),
     [`${DIR}/hosted.yaml`]: workflow('"ubuntu-24.04"'),
-    [`${DIR}/anchors.yml`]: workflow(
-      '&r [self-hosted, Linux, X64]',
-      '  other:\n    runs-on: *r\n    timeout-minutes: 5\n',
-    ),
+    [`${DIR}/anchors.yml`]: workflow('&r runner4', '  other:\n    runs-on: *r\n    timeout-minutes: 5\n'),
   });
   expect(result).toEqual({ code: 0, out: ['ci runners ok (5 workflow file(s))'], err: [] });
 });
@@ -76,8 +73,8 @@ test('violations are listed per file in code point order, then summarised, with 
   expect(out).toEqual([]);
   expect(err).toEqual([
     `${DIR}/a.yaml: workflow: R3 trigger pull_request_target is forbidden`,
-    `${DIR}/a.yaml: job "build": R1 runs-on must be the literal ubuntu-24.04 or the literal list [self-hosted, Linux, X64], found "ubuntu-latest"`,
-    `${DIR}/b.yml: job "build": R1 runs-on must be the literal ubuntu-24.04 or the literal list [self-hosted, Linux, X64], found "ubuntu-latest"`,
+    `${DIR}/a.yaml: job "build": R1 runs-on must be the literal ubuntu-24.04 or the literal runner4, found "ubuntu-latest"`,
+    `${DIR}/b.yml: job "build": R1 runs-on must be the literal ubuntu-24.04 or the literal runner4, found "ubuntu-latest"`,
     'ci runners FAILED: 3 violation(s) in 3 workflow file(s)',
   ]);
 });

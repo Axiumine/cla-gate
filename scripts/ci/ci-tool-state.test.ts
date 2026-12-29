@@ -57,6 +57,7 @@ const JOBS = [
   ['container'],
   ['mutation'],
   ['leaks'],
+  ['qodana'],
 ];
 
 test.each(JOBS)('the %s job sends every tool directory to the runner temp directory', (job) => {

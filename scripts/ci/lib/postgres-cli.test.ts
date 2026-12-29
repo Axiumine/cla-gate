@@ -114,6 +114,51 @@ test('a thrown value that is not an Error is still reported', async () => {
   expect(err).toEqual(['ci-postgres start: plain string']);
 });
 
+const SUPERUSER_URL = `postgres://postgres:${PASSWORD}@127.0.0.1:41000/postgres`;
+const CI_ROLE_URL = `postgres://cla_ci:${PASSWORD}@127.0.0.1:41000/postgres`;
+
+test('start-shared makes the roles of the shared server as the superuser and exports the URL of the CI role only', async () => {
+  const { deps, appended } = cliDeps();
+  const admin = fakeServer();
+  const urls: string[] = [];
+  const connect = (url: string) => {
+    urls.push(url);
+    return Promise.resolve(admin);
+  };
+  const { io, out, err } = collectIo();
+  expect(await runPostgresCli(['start-shared'], ACTIONS, io, { ...deps, connect })).toBe(0);
+  expect(urls).toEqual([SUPERUSER_URL]);
+  expect(admin.statements).toEqual([
+    'create role cla_app nologin',
+    `create role cla_ci login createdb connection limit 100 password '${PASSWORD}'`,
+    "alter role cla_ci set lc_messages = 'C'",
+    'grant cla_app to cla_ci with inherit false, set true',
+  ]);
+  expect(admin.ended()).toBe(1);
+  expect(appended).toEqual([
+    ['/runner/env-file', 'CLA_PG_CONTAINER=cla-pg-123456-2-beef0001\n'],
+    ['/runner/env-file', `CI_DATABASE_URL=${CI_ROLE_URL}\n`],
+    ['/runner/env-file', `DATABASE_URL=${CI_ROLE_URL}\n`],
+  ]);
+  expect(out).toEqual([
+    `::add-mask::${PASSWORD}`,
+    `::add-mask::${PASSWORD}`,
+    'container cla-pg-123456-2-beef0001 is healthy on 127.0.0.1:41000, with the role cla_ci',
+  ]);
+  expect(err).toEqual([]);
+});
+
+test('start-shared that cannot make a role fails, closes its connection and leaves the name for stop', async () => {
+  const { deps, appended } = cliDeps();
+  const admin = fakeServer([undefined, new Error('permission denied to create role')]);
+  const { io, err } = collectIo();
+  const connect = () => Promise.resolve(admin);
+  expect(await runPostgresCli(['start-shared'], ACTIONS, io, { ...deps, connect })).toBe(1);
+  expect(err).toEqual(['ci-postgres start-shared: permission denied to create role']);
+  expect(admin.ended()).toBe(1);
+  expect(appended).toEqual([['/runner/env-file', 'CLA_PG_CONTAINER=cla-pg-123456-2-beef0001\n']]);
+});
+
 const RECORDED = { CLA_PG_CONTAINER: 'cla-pg-1-1-abcd' };
 const NOTHING = 'no container recorded in CLA_PG_CONTAINER: nothing to remove';
 
@@ -152,16 +197,21 @@ test('stop refuses a hostile name from the environment and reports a docker fail
   expect(second.err).toEqual(['ci-postgres stop: docker rm failed: daemon down']);
 });
 
-test.each([[[]], [['restart']], [['start', 'extra']], [['stop', '--force']], [['lan', 'x']], [['constructor']]])(
-  'usage error for %j',
-  async (argv) => {
-    const { deps, docker } = cliDeps();
-    const { io, err } = collectIo();
-    expect(await runPostgresCli(argv, {}, io, deps)).toBe(2);
-    expect(err).toEqual(['usage: ci-postgres <start|stop|lan>']);
-    expect(docker.calls).toEqual([]);
-  },
-);
+test.each([
+  [[]],
+  [['restart']],
+  [['start', 'extra']],
+  [['start-shared', 'extra']],
+  [['stop', '--force']],
+  [['lan', 'x']],
+  [['constructor']],
+])('usage error for %j', async (argv) => {
+  const { deps, docker } = cliDeps();
+  const { io, err } = collectIo();
+  expect(await runPostgresCli(argv, {}, io, deps)).toBe(2);
+  expect(err).toEqual(['usage: ci-postgres <start|start-shared|stop|lan>']);
+  expect(docker.calls).toEqual([]);
+});
 
 const LAN_ENV = { CI_DATABASE_URL: 'postgres://cla_ci:pw@db.invalid/postgres' };
 
@@ -177,7 +227,7 @@ test('lan prepares the server that CI_DATABASE_URL names, with no docker', async
   const { deps, docker } = cliDeps();
   const { io, out } = collectIo();
   expect(await runPostgresCli(['lan'], LAN_ENV, io, { ...deps, connect: () => Promise.resolve(admin) })).toBe(0);
-  expect(out).toEqual(['the LAN server answers: PostgreSQL 19.0', 'sweep: 0 leftover database(s) dropped']);
+  expect(out).toEqual(['the server answers: PostgreSQL 19.0', 'sweep: 0 leftover database(s) dropped']);
   expect(docker.calls).toEqual([]);
 });
 

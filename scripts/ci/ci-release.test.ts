@@ -64,8 +64,8 @@ function bash(run: string | undefined, cwd: string, env: Readonly<Record<string,
 
 // --------------------------------------------------------------------------- version
 
-test('version runs on GitHub-hosted ubuntu-24.04 for ten minutes at most, with the whole history, and keeps no credentials', () => {
-  expect(version['runs-on']).toBe('ubuntu-24.04');
+test('version runs on the CI server for ten minutes at most, with the whole history, and keeps no credentials', () => {
+  expect(version['runs-on']).toBe('runner4');
   expect(version['timeout-minutes']).toBe(10);
   expect(names(version)).toEqual([
     'Check out the repository',
@@ -250,8 +250,8 @@ test('the notes are uploaded for the publish job: one artifact, a missing file i
 
 // --------------------------------------------------------------------------- publish
 
-test('publish runs on GitHub-hosted ubuntu-24.04 for an hour at most, and its environment holds the version and the image', () => {
-  expect(publish['runs-on']).toBe('ubuntu-24.04');
+test('publish runs on the CI server for an hour at most, and its environment holds the version and the image', () => {
+  expect(publish['runs-on']).toBe('runner4');
   expect(publish['timeout-minutes']).toBe(60);
   expect(publish.env).toEqual({
     VERSION: expression('needs.version.outputs.version'),
@@ -259,7 +259,7 @@ test('publish runs on GitHub-hosted ubuntu-24.04 for an hour at most, and its en
   });
 });
 
-test('the steps are the checkout, the version, the build, the push, the attestation, the notes and the release, in that order', () => {
+test('the steps are the checkout, the version, the build, the push, the attestation, the notes, the release and the logout, in that order', () => {
   expect(names(publish)).toEqual([
     'Check out the repository',
     'Write the version of this release into package.json (never committed)',
@@ -268,8 +268,15 @@ test('the steps are the checkout, the version, the build, the push, the attestat
     'Attest the build provenance of the image',
     'Fetch the release notes',
     'Create the GitHub Release',
+    'Log out of ghcr.io',
   ]);
   expect(step(publish, 'Check out the repository').with).toEqual({ 'persist-credentials': false });
+});
+
+test('the runner stays after the job, so the job logs out of the registry last, also after a failed step', () => {
+  const logout = publish.steps.at(-1);
+  expect(logout?.if).toBe(expression('always()'));
+  expect(logout?.run).toBe(`${DOCKER} logout ghcr.io`);
 });
 
 test('every action of release.yml is pinned to a full commit SHA with a release comment, and the artifact is the one version keeps', () => {

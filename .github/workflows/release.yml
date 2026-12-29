@@ -17,10 +17,10 @@
 # package.json of its own checkout before the image is built, so the image carries the version of its tag; nothing is pushed
 # back (the job cannot push: contents: write is for the release only, and the checkout keeps no credentials).
 #
-# Runners: the jobs of this file run on the literal ubuntu-24.04 (GitHub-hosted, a fresh virtual machine per run), because
-# `publish` holds write permissions that the runner policy keeps off the shared self-hosted runner. The called workflows run
-# their jobs where their own files say. docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this
-# directory (a job-level `uses:` may name only a workflow file of this directory).
+# Runners: the jobs of this file run on the maintainer's CI server (label runner4), `publish` with its write permissions
+# included (maintainer's decision, 2026-12-29). The server keeps its files between runs, so `publish` logs out of ghcr.io at
+# the end. The called workflows run their jobs where their own files say. docs/ci-runners.md is the policy, and
+# `yarn ci:runners` enforces it on this directory (a job-level `uses:` may name only a workflow file of this directory).
 #
 # Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
 # No untrusted input is interpolated into a `run:` block: the tag name reaches the scripts through the environment only.
@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   version:
-    runs-on: ubuntu-24.04
+    runs-on: runner4
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -97,22 +97,15 @@ jobs:
     needs: version
     uses: ./.github/workflows/ci.yml
 
-  # CI_DATABASE_URL is a secret of the environment ci-postgres, not of the repository: this job cannot read it (a calling job
-  # has no `environment`), but it must name it, or the jobs of the called file that do set the environment get an empty
-  # string. GitHub resolves the value there, from the environment ("The caller workflow must still pass the secret"; the
-  # release of v0.1.0 failed on this, 2026-12-15).
   integration:
     needs: version
     uses: ./.github/workflows/integration.yml
-    secrets:
-      CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 
   candidate:
     needs: version
     uses: ./.github/workflows/candidate.yml
     secrets:
       QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
-      CI_DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
 
   mutation:
     needs: [ci, integration, candidate]
@@ -123,7 +116,7 @@ jobs:
 
   publish:
     needs: [version, ci, integration, candidate, mutation]
-    runs-on: ubuntu-24.04
+    runs-on: runner4
     timeout-minutes: 60
     permissions:
       # The GitHub Release.
@@ -196,3 +189,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes/release-notes.md"
+      # The runner stays after the job, so the token of this run must not stay in its Docker configuration.
+      - name: Log out of ghcr.io
+        if: ${{ always() }}
+        run: docker logout ghcr.io

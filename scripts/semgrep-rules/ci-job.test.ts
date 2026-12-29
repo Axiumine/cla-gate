@@ -31,10 +31,10 @@ function stepRun(name: string): string {
 
 const pinned = /pipx install semgrep==(\d+\.\d+\.\d+)$/m.exec(stepRun(INSTALL))?.[1];
 
-test('the job is named semgrep, has no needs, runs on the shared self-hosted runners and has a timeout', () => {
+test('the job is named semgrep, has no needs, runs on the CI server and has a timeout', () => {
   expect(job.name).toBe('semgrep');
   expect(job.needs).toBeUndefined();
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
+  expect(job['runs-on']).toBe('runner4');
   expect(job['timeout-minutes']).toBeGreaterThan(0);
   expect(job['timeout-minutes']).toBeLessThanOrEqual(20);
 });
@@ -44,7 +44,7 @@ test('the job asks for no more than contents: read and holds no secret', () => {
   expect(job.permissions).toBeUndefined();
   expect(job.env).toBeUndefined();
   expect(text).toMatch(/^permissions:\n {2}contents: read\n/m);
-  // The qodana job (E20-S08) holds a secret and runs on a GitHub-hosted machine: it is not part of this check.
+  // The qodana job (E20-S08) holds a secret: it is not part of this check.
   expect(ciTextOnSharedRunners()).not.toMatch(/\$\{\{\s*secrets\./);
   // The one exception is the read-only job token of the mutation job's `decide` step (E20-S04).
   expect(ciTextWithoutJobToken()).not.toMatch(/\bGITHUB_TOKEN\b/);

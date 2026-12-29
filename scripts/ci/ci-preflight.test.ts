@@ -52,7 +52,7 @@ function run(script: string, machine: Machine) {
   return { code: result.status, out: result.stdout };
 }
 
-test.each([['static'], ['coverage-shard'], ['coverage'], ['leaks'], ['postgres-parity'], ['server-soak']])(
+test.each([['static'], ['coverage-shard'], ['coverage'], ['leaks']])(
   'the %s preflight passes with git, curl, tar and room, and reports the runner',
   (job) => {
     const { code, out } = run(preflight(job), {});
@@ -83,26 +83,22 @@ test('exactly 4096 MiB is enough', () => {
   expect(run(preflight('static'), { freeMib: 4096 }).code).toBe(0);
 });
 
-test.each([['postgres'], ['e2e'], ['caddy'], ['container']])(
-  'the %s preflight needs a Docker daemon the runner user can reach',
-  (job) => {
-    const missing = run(preflight(job), {});
-    expect(missing.code).toBe(1);
-    expect(missing.out).toContain('::error title=Runner preflight::the Docker daemon is not reachable by');
-    const broken = run(preflight(job), { stubs: { docker: 1 } });
-    expect(broken.code).toBe(1);
-    expect(broken.out).toContain('the Docker daemon is not reachable');
-  },
-);
+const DOCKER_JOBS = [['postgres'], ['e2e'], ['caddy'], ['container'], ['postgres-parity'], ['server-soak'], ['qodana']];
 
-test.each([['postgres'], ['e2e'], ['caddy'], ['container']])(
-  'the %s preflight passes with a working daemon and prints its version',
-  (job) => {
-    const { code, out } = run(preflight(job), { stubs: { docker: 0 } });
-    expect(code).toBe(0);
-    expect(out).toContain('docker server stub docker version --format {{.Server.Version}}');
-  },
-);
+test.each(DOCKER_JOBS)('the %s preflight needs a Docker daemon the runner user can reach', (job) => {
+  const missing = run(preflight(job), {});
+  expect(missing.code).toBe(1);
+  expect(missing.out).toContain('::error title=Runner preflight::the Docker daemon is not reachable by');
+  const broken = run(preflight(job), { stubs: { docker: 1 } });
+  expect(broken.code).toBe(1);
+  expect(broken.out).toContain('the Docker daemon is not reachable');
+});
+
+test.each(DOCKER_JOBS)('the %s preflight passes with a working daemon and prints its version', (job) => {
+  const { code, out } = run(preflight(job), { stubs: { docker: 0 } });
+  expect(code).toBe(0);
+  expect(out).toContain('docker server stub docker version --format {{.Server.Version}}');
+});
 
 test('the container preflight also needs Compose v2, and says so when only the daemon is there', () => {
   const withoutCompose = 'if [ "$1" = compose ]; then exit 1; fi\necho "stub docker $*"';

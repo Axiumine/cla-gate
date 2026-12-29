@@ -53,10 +53,10 @@ const workflow = z
 
 const MISE_PIN = /^"aqua:aquasecurity\/trivy" = "([^"]+)"$/m.exec(repoText('mise.toml'))?.[1];
 
-test('the job is named trivy, has no needs, runs on the shared self-hosted runners and has a timeout', () => {
+test('the job is named trivy, has no needs, runs on the CI server and has a timeout', () => {
   expect(job.name).toBe('trivy');
   expect(job.needs).toBeUndefined();
-  expect(job['runs-on']).toEqual(['self-hosted', 'Linux', 'X64']);
+  expect(job['runs-on']).toBe('runner4');
   expect(job['timeout-minutes']).toBeGreaterThan(0);
   expect(job['timeout-minutes']).toBeLessThanOrEqual(20);
 });
@@ -65,7 +65,7 @@ test('the job asks for no more than contents: read, holds no secret and sets onl
   expect(job.permissions).toBeUndefined();
   expect(job.env).toEqual({ TRIVY_NO_PROGRESS: 'true', TRIVY_SKIP_VERSION_CHECK: 'true' });
   expect(ciText).toMatch(/^permissions:\n {2}contents: read\n/m);
-  // The qodana job (E20-S08) holds a secret and runs on a GitHub-hosted machine: it is not part of this check.
+  // The qodana job (E20-S08) holds a secret: it is not part of this check.
   expect(ciTextOnSharedRunners()).not.toMatch(/\$\{\{\s*secrets\./);
   // The one exception is the read-only job token of the mutation job's `decide` step (E20-S04).
   expect(ciTextWithoutJobToken()).not.toMatch(/\bGITHUB_TOKEN\b/);

@@ -4,7 +4,7 @@ import { printable } from '../../code-caps/types.ts';
 import { describe, isMapping, type Mapping, type Violation } from './guard-types.ts';
 import { isPrAgentCall, PR_AGENT } from './pr-agent.ts';
 
-/** What the hosted-only workflows (release, scorecard and CodeQL files) may hold on top of `contents: read`. */
+/** What the write-token workflows (release, scorecard and CodeQL files) may hold on top of `contents: read`. */
 const EXTRA_PERMISSIONS: ReadonlyMap<string, string> = new Map([
   ['security-events', 'write'],
   ['id-token', 'write'],
@@ -13,7 +13,7 @@ const EXTRA_PERMISSIONS: ReadonlyMap<string, string> = new Map([
 /**
  * The one job that may write: `publish` of release.yml pushes the container image, attests it and creates the GitHub Release
  * (docs/ci-runners.md). Named by file and job, like LONG_JOB in runner-rules.ts, so that no other job (and no job of the same
- * name in another file) gets these permissions. `id-token: write` is allowed to every hosted-only file already.
+ * name in another file) gets these permissions. `id-token: write` is allowed to every write-token file already.
  */
 const PUBLISH_JOB = { file: '.github/workflows/release.yml', job: 'publish' } as const;
 const PUBLISH_PERMISSIONS: ReadonlyMap<string, string> = new Map([
@@ -25,7 +25,7 @@ const PUBLISH_PERMISSIONS: ReadonlyMap<string, string> = new Map([
 /** Where a `permissions` value sits: the file it is in and the level it is at, which decide what it may hold. */
 interface Scope {
   /** The file is a release, scorecard or CodeQL file: it may hold the extra permissions. */
-  readonly hostedOnly: boolean;
+  readonly writeToken: boolean;
   /** The workflow level, not a job. */
   readonly topLevel: boolean;
   /** The job is the `publish` job of release.yml. */
@@ -35,7 +35,7 @@ interface Scope {
 }
 
 /**
- * Whether a permission is allowed: `contents: read` everywhere, `actions: read` in a job only, the extras in hosted-only files,
+ * Whether a permission is allowed: `contents: read` everywhere, `actions: read` in a job only, the extras in write-token files,
  * the write permissions of PUBLISH_JOB and of PR_AGENT in their job only.
  */
 function isAllowed(key: string, level: unknown, scope: Scope): boolean {
@@ -52,7 +52,7 @@ function isAllowed(key: string, level: unknown, scope: Scope): boolean {
     // E20-S04: the `mutation` job lists the runs and jobs of its own repository (read only, GET only). Never the workflow level.
     return !scope.topLevel && level === 'read';
   }
-  return scope.hostedOnly && EXTRA_PERMISSIONS.get(key) === level;
+  return scope.writeToken && EXTRA_PERMISSIONS.get(key) === level;
 }
 
 /**
@@ -79,7 +79,7 @@ function isEmptyMapping(value: unknown): boolean {
   return isMapping(value) && Object.keys(value).length === 0;
 }
 
-export function checkPermissions(file: string, job: string | null, holder: Mapping, hostedOnly: boolean): Violation[] {
+export function checkPermissions(file: string, job: string | null, holder: Mapping, writeToken: boolean): Violation[] {
   const where = job === null ? 'top-level ' : '';
   if (holder['permissions'] === undefined) {
     return job === null
@@ -91,7 +91,7 @@ export function checkPermissions(file: string, job: string | null, holder: Mappi
     return [];
   }
   const scope = {
-    hostedOnly,
+    writeToken,
     topLevel: job === null,
     publisher: file === PUBLISH_JOB.file && job === PUBLISH_JOB.job,
     reviewer: job !== null && isPrAgentCall(file, job, holder['uses']),
