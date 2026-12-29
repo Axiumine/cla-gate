@@ -31,6 +31,12 @@ import {
 // name. The application has no tenant route yet, so the matrix is also run over canary routes of the six classes, and
 // shown to fail on routes that break the rules.
 
+/**
+ * The tests below walk every tenant route of the table, so their time grows with it. Under coverage on the CI server, with
+ * other jobs running, they passed the 30 s of the `server` project (2026-12-29). The limit only tells slow from hung.
+ */
+const WHOLE_TABLE_TIMEOUT_MS = 120_000;
+
 test('every tenant route of the application has a case and every authenticated route is classified: the check names none', async () => {
   const { app } = await matrixWorld();
   await app.ready();
@@ -39,19 +45,23 @@ test('every tenant route of the application has a case and every authenticated r
   expect(app.routeAccess.some((entry) => entry.url === '/api/auth/session')).toBe(true);
 });
 
-test('every case of the two tables holds for the application: tenant 2 learns nothing of tenant 1, and no denied call changes a row', async () => {
-  const world = await matrixWorld();
-  // The isolation cases come first: the last cross-tenant case erases `member1`, the signer of tenant 1 (E16-S04), which ends that
-  // person's session, and the export of their own data (E16-S06) is asked for as `member1`.
-  for (const [route, c] of Object.entries(ISOLATION_CASES)) {
-    await assertIsolationCase(world, route, c);
-  }
-  for (const [route, c] of Object.entries(CROSS_TENANT_CASES)) {
-    await assertCrossTenantCase(world, route, c);
-  }
-  await world.app.ready();
-  expect(world.app.routeAccess.length).toBeGreaterThan(0);
-});
+test(
+  'every case of the two tables holds for the application: tenant 2 learns nothing of tenant 1, and no denied call changes a row',
+  async () => {
+    const world = await matrixWorld();
+    // The isolation cases come first: the last cross-tenant case erases `member1`, the signer of tenant 1 (E16-S04), which ends that
+    // person's session, and the export of their own data (E16-S06) is asked for as `member1`.
+    for (const [route, c] of Object.entries(ISOLATION_CASES)) {
+      await assertIsolationCase(world, route, c);
+    }
+    for (const [route, c] of Object.entries(CROSS_TENANT_CASES)) {
+      await assertCrossTenantCase(world, route, c);
+    }
+    await world.app.ready();
+    expect(world.app.routeAccess.length).toBeGreaterThan(0);
+  },
+  WHOLE_TABLE_TIMEOUT_MS,
+);
 
 test('the canary routes are the tenant and authenticated routes the canary tables name, and the check finds no gap in them', async () => {
   const world = await matrixWorld();
