@@ -48,8 +48,7 @@ export type EnqueueOptions = { readonly idempotencyKey: string } & (
  * (`sweep-repository`, `finalise-repository`, `finalise-check`). The `sweep` job is not in it: only the scheduler sends it.
  */
 export type QueuedJob =
-  | Job
-  | EnvelopeOf<'sweep-installation' | 'sweep-repository' | 'finalise-repository' | 'finalise-check'>;
+  Job | EnvelopeOf<'sweep-installation' | 'sweep-repository' | 'finalise-repository' | 'finalise-check'>;
 
 export interface JobEnqueuer {
   /**

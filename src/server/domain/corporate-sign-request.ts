@@ -16,8 +16,7 @@ export interface ShownCorporateVersion {
 
 /** The rule a request broke. A stale version carries the version in force, so the page can load it. */
 export type CorporateRefusal =
-  | { readonly rule: 'version_outdated'; readonly current: CurrentVersion }
-  | { readonly rule: 'hash_mismatch' };
+  { readonly rule: 'version_outdated'; readonly current: CurrentVersion } | { readonly rule: 'hash_mismatch' };
 
 /**
  * The first rule the request breaks, or `null` when it is about the version in force. In order: the version is not the one the

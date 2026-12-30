@@ -16,8 +16,7 @@ export interface RepositoryIds {
 
 /** The opt-in is off, or it is on and this is what to paste into a README. */
 type BadgeState =
-  | { readonly enabled: false }
-  | { readonly enabled: true; readonly markdown: string; readonly html: string };
+  { readonly enabled: false } | { readonly enabled: true; readonly markdown: string; readonly html: string };
 
 /** The rule the server answers the snippet with while the opt-in is off. */
 const DISABLED: ClaRule = 'public_verification_disabled';

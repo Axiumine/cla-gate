@@ -14,8 +14,7 @@ export type OperatorInstallation = z.infer<typeof operatorInstallationsResponseS
 
 /** What the endpoint said: the person is not the operator, or is, and these are the installations of the instance. */
 export type OperatorView =
-  | { readonly operator: false }
-  | { readonly operator: true; readonly installations: readonly OperatorInstallation[] };
+  { readonly operator: false } | { readonly operator: true; readonly installations: readonly OperatorInstallation[] };
 
 /**
  * The key of the query: the person's, not a tenant's.

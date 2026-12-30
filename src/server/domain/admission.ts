@@ -14,8 +14,7 @@ export interface AdmissionPolicy {
 
 /** The answer for one account. `account_not_allowed` is the only reason a decision refuses. */
 export type AdmissionVerdict =
-  | { readonly admitted: true }
-  | { readonly admitted: false; readonly reason: 'account_not_allowed' };
+  { readonly admitted: true } | { readonly admitted: false; readonly reason: 'account_not_allowed' };
 
 /**
  * The effective policy: the configured account ids plus the App owner's own account. The owner is always served, so an

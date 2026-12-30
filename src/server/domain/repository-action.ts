@@ -21,8 +21,7 @@ interface ActedOnRepository {
  * repository carries that repository's `repositories.id`.
  */
 export type AttachedDocumentScope =
-  | { readonly scope: 'installation' }
-  | { readonly scope: 'repository'; readonly repositoryId: number };
+  { readonly scope: 'installation' } | { readonly scope: 'repository'; readonly repositoryId: number };
 
 /**
  * The scope of a document by the repository it is stored for (`cla_documents.repository_id`, null when it covers the whole

@@ -13,9 +13,7 @@ const INSTALL_URL_PREFIX = 'https://github.com/apps/';
  * it could not be read, and for an address that is not under {@link INSTALL_URL_PREFIX}: no link is made of it.
  */
 export type InstallLink =
-  | { readonly kind: 'link'; readonly href: string }
-  | { readonly kind: 'setup' }
-  | { readonly kind: 'unknown' };
+  { readonly kind: 'link'; readonly href: string } | { readonly kind: 'setup' } | { readonly kind: 'unknown' };
 
 /** The install link for an answer of `GET /api/meta`, or for none yet (`undefined`). */
 export function installLinkOf(meta: Pick<MetaResponse, 'installUrl'> | undefined): InstallLink {
