@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `fastify` 5.12.10 (was 5.12.9): fixes CVE-2026-154395, which Qodana reported and which blocked the release.
 - Tests: the loopback-only check of the leaks fixture server probes 127.0.0.2 instead of the host's LAN address, which a runner that filters its own LAN traffic drops without an answer (the test waited for its 60 s timeout on the hardened runner).
 
 ## [0.1.1] - 2026-12-15
