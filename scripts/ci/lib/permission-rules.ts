@@ -22,6 +22,13 @@ const PUBLISH_PERMISSIONS: ReadonlyMap<string, string> = new Map([
   ['attestations', 'write'],
 ]);
 
+/**
+ * The one job outside the write-token files that may ask for an identity token: `qodana` of candidate.yml logs in to Infisical
+ * with it and reads QODANA_TOKEN there (docs/ci-runners.md). Named by file and job, like PUBLISH_JOB, and `id-token` only.
+ */
+const TOKEN_READER_JOB = { file: '.github/workflows/candidate.yml', job: 'qodana' } as const;
+const TOKEN_READER_PERMISSIONS: ReadonlyMap<string, string> = new Map([['id-token', 'write']]);
+
 /** Where a `permissions` value sits: the file it is in and the level it is at, which decide what it may hold. */
 interface Scope {
   /** The file is a release, scorecard or CodeQL file: it may hold the extra permissions. */
@@ -32,17 +39,26 @@ interface Scope {
   readonly publisher: boolean;
   /** The job is the exempted review call of pr-agent.yml. */
   readonly reviewer: boolean;
+  /** The job is the `qodana` job of candidate.yml. */
+  readonly tokenReader: boolean;
+}
+
+/** The permissions of the three named jobs, each for its own job only: PUBLISH_JOB, TOKEN_READER_JOB and PR_AGENT's. */
+function isNamedException(key: string, level: unknown, scope: Scope): boolean {
+  const named: readonly (readonly [boolean, ReadonlyMap<string, string>])[] = [
+    [scope.publisher, PUBLISH_PERMISSIONS],
+    [scope.reviewer, PR_AGENT.writes],
+    [scope.tokenReader, TOKEN_READER_PERMISSIONS],
+  ];
+  return named.some(([is, permissions]) => is && permissions.get(key) === level);
 }
 
 /**
  * Whether a permission is allowed: `contents: read` everywhere, `actions: read` in a job only, the extras in write-token files,
- * the write permissions of PUBLISH_JOB and of PR_AGENT in their job only.
+ * and the named exceptions of isNamedException in their job only.
  */
 function isAllowed(key: string, level: unknown, scope: Scope): boolean {
-  if (scope.publisher && PUBLISH_PERMISSIONS.get(key) === level) {
-    return true;
-  }
-  if (scope.reviewer && PR_AGENT.writes.get(key) === level) {
+  if (isNamedException(key, level, scope)) {
     return true;
   }
   if (key === 'contents') {
@@ -95,6 +111,7 @@ export function checkPermissions(file: string, job: string | null, holder: Mappi
     topLevel: job === null,
     publisher: file === PUBLISH_JOB.file && job === PUBLISH_JOB.job,
     reviewer: job !== null && isPrAgentCall(file, job, holder['uses']),
+    tokenReader: file === TOKEN_READER_JOB.file && job === TOKEN_READER_JOB.job,
   };
   return permissionProblems(holder['permissions'], scope).map((problem) => ({
     file,

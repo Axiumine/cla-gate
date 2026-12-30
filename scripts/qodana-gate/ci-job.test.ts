@@ -20,7 +20,7 @@ import {
 import { yamlOf } from '../trivy-gate/test-support.ts';
 
 // E20-S08: the `qodana` job of .github/workflows/candidate.yml. The job is a check of every release that fails closed: a
-// missing token is red, never skipped. It waits for no job and has no condition (a job that needs another is skipped when that
+// token that cannot be read is red, never skipped. It waits for no job and has no condition (a job that needs another is skipped when that
 // one fails, and a skipped job counts as a pass), and no step but the SARIF upload is conditional. The step with
 // shell logic runs for real in bash (token-gate.test.ts); here are the job's place in the runner policy (docs/ci-runners.md),
 // its steps, its pins and the one place where a secret may appear.
@@ -29,7 +29,7 @@ const job = ciJob('qodana');
 const ciText = repoText(CANDIDATE_WORKFLOW);
 // The text of the job itself: from its key to the end of the file (the job is the last one).
 const jobText = ciText.slice(ciText.indexOf('\n  qodana:\n'));
-const GATE = 'Require QODANA_TOKEN (fail closed)';
+const GATE = 'Read the Qodana token from Infisical (fail closed)';
 const SCAN = 'Qodana scan';
 const UPLOAD = 'Upload the Qodana findings (SARIF)';
 const UPLOAD_CONDITION = expression("always() && steps.scan.outcome != 'skipped'");
@@ -58,8 +58,8 @@ test('the job is named qodana, waits for no job, runs on the CI server and has a
   expect(job['timeout-minutes']).toBe(30);
 });
 
-test('the job asks for contents: read and nothing else, has no condition and no job-level variable', () => {
-  expect(job.permissions).toEqual({ contents: 'read' });
+test('the job asks for contents: read and an identity token for Infisical, has no condition and no job-level variable', () => {
+  expect(job.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
   expect(ciText).toMatch(/^permissions:\n {2}contents: read\n/m);
   // A job that is skipped counts as a pass for the workflow that calls it: with no `needs` and no `if` nothing can skip it,
   // and scripts/ci-contract keeps it so.
@@ -86,15 +86,17 @@ test('the runner guard accepts candidate.yml, and no job of it runs on a GitHub-
 test('only a release or a run by hand runs Qodana: no pull request, and so no fork, ever reaches the job or its secret', () => {
   expect(ciJobs().filter(([id]) => id === 'qodana')).toHaveLength(1);
   expect(Object.keys(workflow.on).sort(compareNames)).toEqual(['workflow_call', 'workflow_dispatch']);
-  expect(workflow.on['workflow_call']).toEqual({ secrets: { QODANA_TOKEN: { required: true } } });
+  expect(workflow.on['workflow_call']).toEqual({
+    secrets: { INFISICAL_URL: { required: true }, INFISICAL_CA_CERTS: { required: true } },
+  });
 });
 
-test('the steps are the preflight, the token gate, the standard setup, the scan and the SARIF upload, in that order', () => {
+test('the steps are the preflight, the checkout, the token read, the standard setup, the scan and the SARIF upload, in that order', () => {
   expect(job.steps.map((each) => each.name)).toEqual([
     'Preflight (runner capabilities)',
     'Keep tool state in the runner temp directory',
-    GATE,
     'Check out the repository',
+    GATE,
     'Set up Node.js (version from .nvmrc)',
     'Enable Corepack',
     'Install dependencies',
@@ -107,9 +109,9 @@ test('the steps are the preflight, the token gate, the standard setup, the scan 
   expect(step('Check out the repository').with).toMatchObject({ 'persist-credentials': false, clean: true });
 });
 
-test('fail closed and nothing conditional: the gate comes before the checkout, only the SARIF upload has an `if`, and nothing fails softly', () => {
-  // Only the preflight and the tool state of the shared runners come before the gate: neither runs a file of the repository.
-  expect(job.steps[2]?.name).toBe(GATE);
+test('fail closed and nothing conditional: the token is read before any install, only the SARIF upload has an `if`, and nothing fails softly', () => {
+  // The reader is a file of the repository, so the checkout comes first; no dependency is fetched before the token is there.
+  expect(job.steps[3]?.name).toBe(GATE);
   for (const each of job.steps) {
     // The SARIF upload also runs after a failed scan, which is when the findings are wanted, and never when the scan
     // did not run (the gate failed, or an earlier step did). Every other step runs only after the ones before it succeeded.
@@ -170,13 +172,21 @@ test('Qodana gets no coverage report: no stage uploads one and nothing is downlo
   expect(CI_WORKFLOWS.filter((file) => /coverage-lcov|code-coverage|lcov\.info/.test(repoText(file)))).toEqual([]);
 });
 
-test('QODANA_TOKEN is read in two places only, the gate and the scan, and no other secret is used', () => {
+test('the way to Infisical is on the read step only, the token on the scan step only, and no other secret is used', () => {
   const uses = CI_WORKFLOWS.flatMap((file) =>
     [...repoText(file).matchAll(/\$\{\{ secrets\.(\w+)/g)].map((match) => match[1]),
   );
-  expect(uses).toEqual(['QODANA_TOKEN', 'QODANA_TOKEN']);
-  expect(step(GATE).env).toEqual({ HAS_TOKEN: expression("secrets.QODANA_TOKEN != ''") });
-  expect(step(SCAN).env).toEqual({ QODANA_TOKEN: expression('secrets.QODANA_TOKEN') });
+  expect(uses).toEqual(['INFISICAL_URL', 'INFISICAL_CA_CERTS']);
+  expect(step(GATE).id).toBe('token');
+  expect(step(GATE).env).toEqual({
+    INFISICAL_URL: expression('secrets.INFISICAL_URL'),
+    INFISICAL_CA_CERTS: expression('secrets.INFISICAL_CA_CERTS'),
+    INFISICAL_IDENTITY_ID: expression('vars.INFISICAL_IDENTITY_ID'),
+    INFISICAL_PROJECT_ID: expression('vars.INFISICAL_PROJECT_ID'),
+    INFISICAL_ENVIRONMENT: expression('vars.INFISICAL_ENVIRONMENT'),
+    REPOSITORY_FOLDER: '/cla-gate',
+  });
+  expect(step(SCAN).env).toEqual({ QODANA_TOKEN: expression('steps.token.outputs.token') });
   expect(job.steps.filter((each) => each.env !== undefined).map((each) => each.name)).toEqual([GATE, SCAN]);
 });
 
@@ -217,8 +227,9 @@ test('the workflow comment records where the job runs, and that it is a check of
   expect(header).toContain('release.yml calls this file');
   const comment = ciText.slice(ciText.lastIndexOf('# E20-S08: Qodana'), ciText.indexOf('\n  qodana:\n'));
   expect(comment).toContain('a check of every release that fails closed');
-  expect(comment).toContain('which release.yml hands to this file');
-  expect(comment).toContain('It runs on the CI server, which holds the secret for this job');
+  expect(comment).toContain('the job reads from Infisical');
+  expect(comment).toContain('release.yml hands to this file');
+  expect(comment).toContain('Infisical does not answer a GitHub-hosted runner');
   expect(comment).toContain('a skipped job counts as a pass, which would make the gate fake');
   expect(comment).toContain('has no `needs` and no `if`');
   // The old wording said the opposite: an optional check that a missing token skips and leaves green.

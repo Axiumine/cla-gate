@@ -269,3 +269,39 @@ test('R5 keeps the write permissions out of the top level of release.yml, which 
     `${top} permission ${ATTESTATIONS}: "write" is not allowed`,
   ]);
 });
+
+// candidate.yml (docs/ci-runners.md): its `qodana` job reads a token from Infisical, so it alone of an ordinary file may ask
+// for an identity token. Named by file and job, and for that one permission.
+const CANDIDATE = '.github/workflows/candidate.yml';
+const IDENTITY = '    permissions:\n      contents: read\n      id-token: write\n';
+
+test('R5 lets the qodana job of candidate.yml hold id-token: write', () => {
+  expect(lines(CANDIDATE, GOOD, publishJob('qodana', IDENTITY))).toEqual([]);
+});
+
+test.each([
+  ['another job of candidate.yml', CANDIDATE, 'semgrep'],
+  ['a job whose name only starts like it', CANDIDATE, 'qodana-report'],
+  ['the qodana job of ci.yml', CI, 'qodana'],
+  ['the qodana job of candidate.yaml', '.github/workflows/candidate.yaml', 'qodana'],
+])('R5 gives the identity token to no one else: %s', (_what, file, id) => {
+  expect(lines(file, GOOD, publishJob(id, IDENTITY))).toEqual([
+    `${file}: job "${id}": R5 permission id-token: "write" is not allowed`,
+  ]);
+});
+
+test.each([
+  ['contents: write', 'contents: write', 'contents: "write"'],
+  ['security-events: write', 'security-events: write', 'security-events: "write"'],
+  [`${PACKAGES}: write`, `${PACKAGES}: write`, `${PACKAGES}: "write"`],
+  ['id-token: read', 'id-token: read', 'id-token: "read"'],
+])('R5 gives the qodana job of candidate.yml nothing else: %s', (_what, permission, shown) => {
+  const job = publishJob('qodana', `    permissions:\n      ${permission}\n`);
+  expect(lines(CANDIDATE, GOOD, job)).toEqual([`${CANDIDATE}: job "qodana": R5 permission ${shown} is not allowed`]);
+});
+
+test('R5 keeps the identity token out of the top level of candidate.yml', () => {
+  expect(lines(CANDIDATE, `${GOOD}\n  id-token: write`)).toEqual([
+    `${CANDIDATE}: workflow: R5 top-level permission id-token: "write" is not allowed`,
+  ]);
+});

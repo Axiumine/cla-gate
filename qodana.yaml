@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Giovanni Manzoni
 #
 # E20-S08. Qodana is a check of every release that fails closed: it needs a paid licence and the secret QODANA_TOKEN, and the
-# `qodana` job of .github/workflows/candidate.yml turns red, never skipped, on any run without that token. It runs when
+# `qodana` job of .github/workflows/candidate.yml, which reads it from Infisical, turns red, never skipped, on any run that
+# cannot read it. It runs when
 # release.yml calls that file for a pushed tag, and the release is published only when it is green; it does not run on pull
 # requests. The job runs the linter below pinned by digest as well (`--linter <tag>@sha256:...` in the workflow); a test keeps
 # the two in step.
