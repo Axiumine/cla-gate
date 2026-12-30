@@ -52,8 +52,7 @@ export type ReportSkipReason = 'repository_gone' | 'installation_unavailable' | 
 
 /** What a report came to (E09-S06): written, or skipped for a reason that retrying cannot repair. A skip is an answer, never a throw. */
 export type ReportOutcome =
-  | { readonly status: 'reported' }
-  | { readonly status: 'skipped'; readonly reason: ReportSkipReason };
+  { readonly status: 'reported' } | { readonly status: 'skipped'; readonly reason: ReportSkipReason };
 
 /** Why GitHub refused a report for good: the App lacks `Checks: write` (`checks_permission_missing`), or it refused the minimal output too. */
 export type ReportRejection = 'checks_permission_missing' | 'output_rejected';

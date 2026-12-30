@@ -31,8 +31,7 @@ export interface GroupRange {
 
 /** The pull requests of the group, in ascending order, or the fact that they could not be determined. */
 export type Discovered =
-  | { readonly kind: 'members'; readonly numbers: readonly number[] }
-  | { readonly kind: 'undetermined' };
+  { readonly kind: 'members'; readonly numbers: readonly number[] } | { readonly kind: 'undetermined' };
 
 const UNDETERMINED: Discovered = { kind: 'undetermined' };
 

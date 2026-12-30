@@ -13,8 +13,7 @@ import type { JobEnqueuer } from './ports/jobs.ts';
 
 /** What the entry covers: every repository of the installation, or one (`repositories.id`). */
 export type AllowlistTarget =
-  | { readonly scope: 'installation' }
-  | { readonly scope: 'repository'; readonly repositoryId: number };
+  { readonly scope: 'installation' } | { readonly scope: 'repository'; readonly repositoryId: number };
 
 /** One request to add an entry. */
 export interface NewAllowlistEntry {

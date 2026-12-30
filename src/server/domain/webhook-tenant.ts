@@ -67,9 +67,7 @@ export type AdmittedRouting = Routing | Redirected;
 
 /** The filter's verdict on one fact: go on, turn the delivery away, or replace it by a sync. */
 export type TenantVerdict =
-  | { readonly kind: 'served' }
-  | { readonly kind: 'ignored'; readonly reason: TenantIgnoreReason }
-  | Redirected;
+  { readonly kind: 'served' } | { readonly kind: 'ignored'; readonly reason: TenantIgnoreReason } | Redirected;
 
 const SERVED: TenantVerdict = { kind: 'served' };
 

@@ -47,8 +47,7 @@ export type InstallationIneligibleReason = Extract<
 >;
 
 export type InstallationEligibility =
-  | { readonly eligible: true }
-  | { readonly eligible: false; readonly reason: InstallationIneligibleReason };
+  { readonly eligible: true } | { readonly eligible: false; readonly reason: InstallationIneligibleReason };
 
 /**
  * The installation half of {@link evaluationEligibility}: whether the instance serves the installation at all, in the

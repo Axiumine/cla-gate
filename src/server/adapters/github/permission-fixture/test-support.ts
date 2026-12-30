@@ -32,8 +32,7 @@ type PortOutcome =
 
 /** What the repository admin lookup does with an answer: resolves whether the viewer is an admin, or throws the rate limit. */
 type LookupOutcome =
-  | { readonly admin: boolean; readonly permissionMissing: boolean }
-  | { readonly limitedForSeconds: number };
+  { readonly admin: boolean; readonly permissionMissing: boolean } | { readonly limitedForSeconds: number };
 
 export interface PermissionFixture {
   readonly name: string;

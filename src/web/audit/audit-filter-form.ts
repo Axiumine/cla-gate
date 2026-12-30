@@ -62,8 +62,7 @@ const FIELDS: readonly FilterField[] = ['action', 'actorGithubId', 'subjectType'
 
 /** The result of reading the form: the filters, or the fields that cannot be read. */
 export type FilterParse =
-  | { readonly ok: true; readonly filters: AuditFilters }
-  | { readonly ok: false; readonly errors: FilterErrors };
+  { readonly ok: true; readonly filters: AuditFilters } | { readonly ok: false; readonly errors: FilterErrors };
 
 /** What a zod issue of the form says about its field: only the range check carries `before_from`. */
 function problemOf(message: string): FilterProblem {

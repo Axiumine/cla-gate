@@ -31,9 +31,7 @@ export function clearSessionCookie(reply: FastifyReply): void {
 
 /** What a `Cookie` header says about the session: no cookie of ours, one that cannot be a session id, or the id. */
 export type SessionCookie =
-  | { readonly kind: 'absent' }
-  | { readonly kind: 'unusable' }
-  | { readonly kind: 'id'; readonly id: string };
+  { readonly kind: 'absent' } | { readonly kind: 'unusable' } | { readonly kind: 'id'; readonly id: string };
 
 /** The values of every cookie called {@link SESSION_COOKIE} in a `Cookie` header, in order (names are case-sensitive). */
 function sessionCookieValues(header: string): string[] {

@@ -54,9 +54,7 @@ export interface Call {
 
 /** What the fake answers: a status with a JSON body, a body that is not JSON, or a failure of the request itself. */
 export type Reply =
-  | Error
-  | { readonly status: number; readonly body: unknown }
-  | { readonly status: number; readonly notJson: true };
+  Error | { readonly status: number; readonly body: unknown } | { readonly status: number; readonly notJson: true };
 
 /** A `fetch` whose answers come from `route`; every call is recorded. */
 export function fakeGithub(route: (url: URL) => Reply): { fetcher: Fetcher; calls: Call[] } {

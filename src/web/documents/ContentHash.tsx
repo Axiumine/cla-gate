@@ -11,9 +11,7 @@ export interface ContentHashProps {
 
 /** The hash as it is known: not yet, computed, or not computable in this browser. */
 type Hash =
-  | { readonly state: 'pending' }
-  | { readonly state: 'done'; readonly hex: string }
-  | { readonly state: 'failed' };
+  { readonly state: 'pending' } | { readonly state: 'done'; readonly hex: string } | { readonly state: 'failed' };
 
 /**
  * The SHA-256 of the text, computed in the browser with `crypto.subtle.digest` (E18-S05), shown as a preview of the fingerprint the

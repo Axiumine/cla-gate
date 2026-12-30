@@ -66,8 +66,7 @@ function writeOf(body: z.infer<typeof writeBody>): CheckRunWrite {
 
 /** The installation and repositories of the token a request carries; undefined for a request that has none. */
 type Reached =
-  | { readonly installation: { readonly id: number }; readonly repositories: readonly GitHubRepository[] }
-  | undefined;
+  { readonly installation: { readonly id: number }; readonly repositories: readonly GitHubRepository[] } | undefined;
 
 /** What the routes need of the world around them. */
 export interface CheckRouteWorld {
