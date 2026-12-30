@@ -9,24 +9,27 @@
 #
 # Runners: every job runs on the maintainer's CI server, whose persistent runners are shared with other repositories, the
 # literal `runner4`. It reaches no LAN. docs/ci-runners.md is the policy, and `yarn ci:runners` enforces it on this directory.
-# `qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN), which since 2026-12-29 (maintainer's decision) the
-# server holds for it.
+# `qodana` (E20-S08) is the one job that holds a secret (QODANA_TOKEN). No GitHub secret holds it: the job reads it from the
+# maintainer's Infisical (folder /cla-gate, else /shared) with its own GitHub OIDC token, so it alone has `id-token: write`.
+# The settings are the organisation secrets INFISICAL_URL and INFISICAL_CA_CERTS, which release.yml passes, and the
+# repository variables INFISICAL_IDENTITY_ID, INFISICAL_PROJECT_ID and INFISICAL_ENVIRONMENT.
 #
-# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secret but QODANA_TOKEN in the job `qodana`,
+# Hygiene on a shared host: timeout-minutes on every job, contents: read, no secret outside the job `qodana`,
 # persist-credentials: false, a clean checkout, no sudo, tool state kept in the runner's temp directory, a unique container
 # name per run, cleanup in an `if: always()` step, and no git hooks (the root postinstall skips `lefthook install` when CI is
 # set: a hook in a persistent workspace would fail the next run's checkout once node_modules is gone).
 #
 # Every third-party action is pinned to a full commit SHA (the version is in the comment); Dependabot bumps them.
-# No secret but QODANA_TOKEN in the job `qodana`, no pull_request_target, and no untrusted input is interpolated into a
-# `run:` block.
+# No secret outside the job `qodana`, no pull_request_target, and no untrusted input is interpolated into a `run:` block.
 name: Candidate
 
 on:
-  # release.yml, for every pushed tag vX.Y.Z. QODANA_TOKEN is the one repository secret this file reads (the job `qodana`).
+  # release.yml, for every pushed tag vX.Y.Z. The two secrets are the way to Infisical, where the job `qodana` reads its token.
   workflow_call:
     secrets:
-      QODANA_TOKEN:
+      INFISICAL_URL:
+        required: true
+      INFISICAL_CA_CERTS:
         required: true
   # A run by hand, for a person who asks for one.
   workflow_dispatch:
@@ -529,24 +532,25 @@ jobs:
         run: yarn ci:postgres stop
 
   # E20-S08: Qodana (JetBrains, qodana-js), a check of every release that fails closed. It needs a paid licence and the secret
-  # QODANA_TOKEN, which release.yml hands to this file. It runs on the CI server, which holds the secret for this job
-  # (maintainer's decision, 2026-12-29; docs/ci-runners.md, "Where each job runs and why"). It is in this file and not on pull
-  # requests because it scans the whole project (pr-mode off) and its vulnerability data changes without a commit. So no pull
-  # request, and no fork, ever reaches this job.
+  # QODANA_TOKEN, which the job reads from Infisical with the settings that release.yml hands to this file. It runs on the CI
+  # server: Infisical does not answer a GitHub-hosted runner (docs/ci-runners.md, "Where each job runs and why"). It is in this
+  # file and not on pull requests because it scans the whole project (pr-mode off) and its vulnerability data changes without a
+  # commit. So no pull request, and no fork, ever reaches this job.
   # The job must never be skipped: a skipped job counts as a pass, which would make the gate fake. It
-  # has no `needs` and no `if`, and its first step turns the job red without the token. The only condition is the one of the
+  # has no `needs` and no `if`, and a token that cannot be read turns the job red. The only condition is the one of the
   # SARIF upload (scripts/ci-contract/ and scripts/qodana-gate/ pin this). The Qodana action fails the step when the quality
   # gate fails (exit code 255), and so the job.
-  # The action runs with no pull request comment, no result upload, no pushed fixes and no annotations: it needs nothing
-  # beyond contents: read, and the report lives in Qodana Cloud. No coverage report is given to it: qodana.yaml has no
-  # coverage gate, and the 100% gate is the `coverage` job's. The linter is pinned by tag in qodana.yaml and by digest here
-  # (`--linter`); refresh the digest with the tag: a test keeps the two in step.
+  # The action runs with no pull request comment, no result upload, no pushed fixes and no annotations: the job needs nothing
+  # beyond contents: read and, for the login to Infisical, id-token: write. The report lives in Qodana Cloud. No coverage
+  # report is given to it: qodana.yaml has no coverage gate, and the 100% gate is the `coverage` job's. The linter is pinned
+  # by tag in qodana.yaml and by digest here (`--linter`); refresh the digest with the tag: a test keeps the two in step.
   qodana:
     name: qodana
     runs-on: runner4
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Preflight (runner capabilities)
         shell: bash
@@ -554,7 +558,7 @@ jobs:
           set -eu
           echo "runner: $(uname -sm), user $(id -un)"
           missing=""
-          for tool in git curl tar; do
+          for tool in git curl tar python3; do
             command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
           done
           if [ -n "$missing" ]; then
@@ -588,23 +592,36 @@ jobs:
             echo "XDG_CACHE_HOME=$RUNNER_TEMP/xdg-cache"
             echo "TMPDIR=$RUNNER_TEMP/tmp"
           } >> "$GITHUB_ENV"
-      # Fails closed: nothing here ends green without a token. ${VAR:-} keeps `set -u` from replacing the message below with
-      # "unbound variable" when a variable is not set at all.
-      - name: Require QODANA_TOKEN (fail closed)
-        shell: bash
-        env:
-          HAS_TOKEN: ${{ secrets.QODANA_TOKEN != '' }}
-        run: |
-          set -eu
-          if [ "${HAS_TOKEN:-}" != "true" ]; then
-            echo "::error title=Qodana token missing::the secret QODANA_TOKEN is empty or not visible to this run (set it as an Actions secret); qodana is a required check and fails closed, so the job is red instead of skipped"
-            exit 1
-          fi
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           clean: true
+      # Fails closed: nothing here ends green without a token. The Infisical settings are on this step alone. A value that is
+      # not one line of token characters is refused before anything prints it (the mask command would show the later lines
+      # of a longer one), then masked, and handed to the scan step only (a step output, not $GITHUB_ENV).
+      - name: Read the Qodana token from Infisical (fail closed)
+        id: token
+        shell: bash
+        env:
+          INFISICAL_URL: ${{ secrets.INFISICAL_URL }}
+          INFISICAL_CA_CERTS: ${{ secrets.INFISICAL_CA_CERTS }}
+          INFISICAL_IDENTITY_ID: ${{ vars.INFISICAL_IDENTITY_ID }}
+          INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+          INFISICAL_ENVIRONMENT: ${{ vars.INFISICAL_ENVIRONMENT }}
+          REPOSITORY_FOLDER: /cla-gate
+        run: |
+          set -euo pipefail
+          if ! token="$(python3 -I .github/tools/read-infisical-secret.py QODANA_TOKEN)"; then
+            echo "::error title=Qodana token missing::QODANA_TOKEN could not be read from Infisical (the reason is above); qodana fails closed, so the job is red instead of skipped"
+            exit 1
+          fi
+          if [[ ! $token =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error title=Qodana token unusable::QODANA_TOKEN from Infisical does not have the form of a Qodana token; qodana fails closed, so the job is red instead of skipped"
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
       - name: Set up Node.js (version from .nvmrc)
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -635,7 +652,7 @@ jobs:
         id: scan
         uses: JetBrains/qodana-action@ebc36052f1e11cb3d0c02c2de950d70d538d9e30 # v2026.3.2
         env:
-          QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+          QODANA_TOKEN: ${{ steps.token.outputs.token }}
         with:
           args: --linter jetbrains/qodana-js:2026.2@sha256:aadf928b1e8e846069f74edbf00aca614336708402b795f8c539fa06e766a096 ${{ steps.qodana-user.outputs.args }}
           pr-mode: false

@@ -17,6 +17,9 @@
 # package.json of its own checkout before the image is built, so the image carries the version of its tag; nothing is pushed
 # back (the job cannot push: contents: write is for the release only, and the checkout keeps no credentials).
 #
+# Secrets: this file hands candidate.yml the way to Infisical (INFISICAL_URL, INFISICAL_CA_CERTS) and `id-token: write`, which
+# only its job `qodana` takes: it reads QODANA_TOKEN there. No other called file gets either.
+#
 # Runners: the jobs of this file run on the maintainer's CI server (label runner4), `publish` with its write permissions
 # included (maintainer's decision, 2026-12-29). The server keeps its files between runs, so `publish` logs out of ghcr.io at
 # the end. The called workflows run their jobs where their own files say. docs/ci-runners.md is the policy, and
@@ -107,9 +110,14 @@ jobs:
 
   candidate:
     needs: version
+    permissions:
+      contents: read
+      # For the job `qodana` of the called file: it logs in to Infisical with its OIDC token. The other jobs do not ask.
+      id-token: write
     uses: ./.github/workflows/candidate.yml
     secrets:
-      QODANA_TOKEN: ${{ secrets.QODANA_TOKEN }}
+      INFISICAL_URL: ${{ secrets.INFISICAL_URL }}
+      INFISICAL_CA_CERTS: ${{ secrets.INFISICAL_CA_CERTS }}
 
   mutation:
     needs: [ci, integration, candidate]

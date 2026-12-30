@@ -59,11 +59,11 @@ test.each([
   // The four called workflows start from release.yml or from a person, and from nothing else: no pull_request, no push.
   ['ci.yml', { workflow_call: null, workflow_dispatch: null }],
   ['integration.yml', { workflow_call: null, workflow_dispatch: null }],
-  // The one repository secret a called workflow reads, handed over by release.yml.
+  // The only secrets a called workflow reads, the way to Infisical, handed over by release.yml.
   [
     'candidate.yml',
     {
-      workflow_call: { secrets: { QODANA_TOKEN: { required: true } } },
+      workflow_call: { secrets: { INFISICAL_URL: { required: true }, INFISICAL_CA_CERTS: { required: true } } },
       workflow_dispatch: null,
     },
   ],
@@ -174,19 +174,31 @@ test('no job of release.yml has a condition or can fail softly: a skipped or sof
 });
 
 // The real-server jobs start a PostgreSQL of their own (`yarn ci:postgres start-shared`), so no database secret is passed on.
-test('release.yml names QODANA_TOKEN for candidate.yml and no other secret, and no job inherits secrets', () => {
+test('release.yml hands candidate.yml the way to Infisical and no other secret, and no job inherits secrets', () => {
   expect(
     Object.entries(releaseJobs).flatMap(([id, job]) => (job.secrets === undefined ? [] : [[id, job.secrets]])),
-  ).toEqual([['candidate', { QODANA_TOKEN: expression('secrets.QODANA_TOKEN') }]]);
-  expect(repoText(file('release.yml')).match(/\bsecrets\.\w+/g)).toEqual(['secrets.QODANA_TOKEN']);
+  ).toEqual([
+    [
+      'candidate',
+      {
+        INFISICAL_URL: expression('secrets.INFISICAL_URL'),
+        INFISICAL_CA_CERTS: expression('secrets.INFISICAL_CA_CERTS'),
+      },
+    ],
+  ]);
+  expect(repoText(file('release.yml')).match(/\bsecrets\.\w+/g)).toEqual([
+    'secrets.INFISICAL_URL',
+    'secrets.INFISICAL_CA_CERTS',
+  ]);
   expect(repoText(file('release.yml'))).not.toMatch(/secrets: *inherit/);
 });
 
-test('release.yml holds contents: read, mutation adds actions: read for its skip decision, and publish alone writes', () => {
+test('release.yml holds contents: read, candidate adds the identity token, mutation actions: read, and publish alone writes', () => {
   expect(yamlOf(file('release.yml'))).toMatchObject({ permissions: { contents: 'read' } });
   expect(
     Object.entries(releaseJobs).flatMap(([id, job]) => (job.permissions === undefined ? [] : [[id, job.permissions]])),
   ).toEqual([
+    ['candidate', { contents: 'read', 'id-token': 'write' }],
     ['mutation', { actions: 'read', contents: 'read' }],
     ['publish', { contents: 'write', [PACKAGES]: 'write', attestations: 'write', 'id-token': 'write' }],
   ]);

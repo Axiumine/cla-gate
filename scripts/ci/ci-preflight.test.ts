@@ -86,18 +86,25 @@ test('exactly 4096 MiB is enough', () => {
 const DOCKER_JOBS = [['postgres'], ['e2e'], ['caddy'], ['container'], ['postgres-parity'], ['server-soak'], ['qodana']];
 
 test.each(DOCKER_JOBS)('the %s preflight needs a Docker daemon the runner user can reach', (job) => {
-  const missing = run(preflight(job), {});
+  // python3 is there for the `qodana` job, which reads its token with it.
+  const missing = run(preflight(job), { stubs: { python3: 0 } });
   expect(missing.code).toBe(1);
   expect(missing.out).toContain('::error title=Runner preflight::the Docker daemon is not reachable by');
-  const broken = run(preflight(job), { stubs: { docker: 1 } });
+  const broken = run(preflight(job), { stubs: { python3: 0, docker: 1 } });
   expect(broken.code).toBe(1);
   expect(broken.out).toContain('the Docker daemon is not reachable');
 });
 
 test.each(DOCKER_JOBS)('the %s preflight passes with a working daemon and prints its version', (job) => {
-  const { code, out } = run(preflight(job), { stubs: { docker: 0 } });
+  const { code, out } = run(preflight(job), { stubs: { python3: 0, docker: 0 } });
   expect(code).toBe(0);
   expect(out).toContain('docker server stub docker version --format {{.Server.Version}}');
+});
+
+test('the qodana preflight fails fast and says so when python3 is missing', () => {
+  const { code, out } = run(preflight('qodana'), { stubs: { docker: 0 } });
+  expect(code).toBe(1);
+  expect(out).toContain('::error title=Runner preflight::missing on this runner: python3 (docs/ci-runners.md');
 });
 
 test('the container preflight also needs Compose v2, and says so when only the daemon is there', () => {

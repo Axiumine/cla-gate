@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Dev tooling updated by Dependabot (22 packages); the files that Biome 2.6.11 formats differently are reformatted.
+- CI: the `qodana` job reads `QODANA_TOKEN` from Infisical with its GitHub OIDC token (`id-token: write`), not from a GitHub secret; `release.yml` passes it `INFISICAL_URL` and `INFISICAL_CA_CERTS`, and the runner guard lets that one job ask for the identity token.
 - CI: every job runs on the maintainer's CI server (label `runner4`, maintainer's decision of 2026-12-29), pull requests of this repository's branches and Dependabot's included; a fork's pull request still runs on GitHub-hosted runners, and `scorecard.yml` stays GitHub-hosted. This replaces the `dependabot-ci` and `lan` labels of the entries below. The runner guard accepts `runner4`, `ubuntu-24.04` and, in `codeql.yml` and `pr.yml`, the fork routing expression.
 - CI: `postgres`, `postgres-parity` and `server-soak` no longer use the LAN PostgreSQL server or the secret `CI_DATABASE_URL`, which the CI server cannot reach: each starts a PostgreSQL 19 container set up with the same roles (`yarn ci:postgres start-shared`), and runs the same tests with the same rights.
 - CI: `publish` logs out of ghcr.io after the attestation, because its runner stays; `qodana` runs its container as `0:0` on a rootless Docker daemon.
